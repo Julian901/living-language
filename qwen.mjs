@@ -48,7 +48,7 @@ export async function localCharacters({known,text},ms=240000){
 export async function qwenReady(){
  try{
   const key=(await readFile(keyFile,'utf8')).trim();
-  const r=await fetch(origin+'/v1/models',{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(650)});
+  const r=await fetch(origin+'/v1/models',{headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(3000)});
   return r.ok&&(await r.json()).data.some(x=>x.id==='qwen4-local');
  }catch{return false;}
 }

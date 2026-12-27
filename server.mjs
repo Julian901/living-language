@@ -14,7 +14,7 @@ export function createGameServer(){const root=resolve(fileURLToPath(new URL('./d
  const url=new URL(req.url,'http://127.0.0.1');if(req.headers.origin&&!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.origin)){res.writeHead(403);return res.end();}
  if(url.pathname==='/api/qwen/status'&&req.method==='GET'){
   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
-  return res.end(JSON.stringify({ready:await qwenReady()}));
+  return res.end(JSON.stringify({ready:await qwenReady(),characters:true}));
  }
  if(url.pathname==='/api/qwen/characters'&&req.method==='POST'){
   if(!/^application\/json/i.test(req.headers['content-type']??'')){res.writeHead(415);return res.end();}

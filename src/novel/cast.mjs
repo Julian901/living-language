@@ -12,7 +12,7 @@ export function addCharacters(cast,list){
  }
 }
 
-let running=false,problem='',open=false,panel=null;
+let running=false,open=false,panel=null;
 
 export function castPanel(novel){
  panel=document.createElement('details');panel.className='cast-panel';panel.open=open;
@@ -26,7 +26,7 @@ function paint(cast){
  add(panel,'summary','Персонажи · '+(cast?.list.length??0));
  const list=add(panel,'dl','');
  for(const c of cast?.list??[]){add(list,'dt',c.name);add(list,'dd',c.about||'Описание появится, когда Qwen прочитает главу.');}
- const note=running?'Qwen читает историю…':problem||(cast?.list.length?'':'Пока никого. Персонажи появятся по ходу истории.');
+ const note=running?'Qwen читает историю…':(cast?.list.length?'':'Пока никого. Персонажи появятся по ходу истории.');
  if(note)add(panel,'small',note);
 }
 
@@ -39,7 +39,7 @@ export async function syncCast({novel,library,post,current,save}){
  if(novel.phase!=='story'&&novel.scene.beats&&!chapters.some(c=>c.id===novel.scene.id))chapters.push(novel.scene);
  for(const chapter of chapters)addCharacters(cast,chapter.beats.filter(b=>b.speaker).map(b=>({name:b.speaker,about:b.speaker.split('·')[1]?.trim()??''})));
  if(running)return;
- running=true;problem='';
+ running=true;
  try{
   for(const chapter of chapters){
    if(cast.done.includes(chapter.id))continue;
@@ -49,6 +49,7 @@ export async function syncCast({novel,library,post,current,save}){
    const {characters}=await post('/api/qwen/characters',{known:cast.list.filter(c=>c.about).map(c=>c.name),text});
    addCharacters(cast,characters);cast.done.push(chapter.id);save();
   }
- }catch{problem='Qwen сейчас недоступен — описания появятся позже.';}
- finally{running=false;if(current()?.cast===cast)paint(cast);}
+ }catch{panel?.remove();return;} // no panel without a working Qwen
+ finally{running=false;}
+ if(current()?.cast===cast)paint(cast);
 }
