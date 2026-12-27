@@ -420,7 +420,7 @@ async function settings(initial='game'){
  const toggle=text(qwen,'','label','ll-ocr-option');
  const useLocal=document.createElement('input');useLocal.type='checkbox';useLocal.checked=profile.settings?.qwenGrading!==false;
  useLocal.onchange=()=>{profile.settings.qwenGrading=useLocal.checked;persist();};
- toggle.append(useLocal,'Проверять простые варианты перевода на этом компьютере, когда ИИ-модель не подключена');
+ toggle.append(useLocal,'Проверять простые варианты перевода на этом компьютере');
  async function checkLocal(){
   let ready=false;
   try{ready=(await (await fetch('/api/qwen/status',{cache:'no-store'})).json()).ready;}catch{}

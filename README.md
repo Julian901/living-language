@@ -33,14 +33,14 @@ Drills are forgotten when nothing depends on them. Here every chapter is **built
 | --- | --- |
 | Story | The connected model writes each chapter, remembers past choices and closes the arc in 8, 10 or 12 chapters. |
 | Practice | Five tasks per turn, spaced review, half a point when only diacritics are missing. |
-| Answer checking | Exact answers are checked locally. Free rephrasings go to the connected model. |
+| Answer checking | Exact answers are checked by the game, simple variants by local Qwen if installed, the rest by the connected model. |
 | `claude-plan.mjs` | Claude through the Claude Code sign-in on your computer. The game never reads or stores your credentials. |
 | `chatgpt-plan.mjs` | Optional alternative: Sign in with ChatGPT. |
 | Study materials | Import a PDF (up to 20 MB and 32 pages, with local OCR) or add your own topic. |
-| Local Qwen (optional) | Checks simple translation variants when no model is connected. |
+| Local Qwen (optional) | Always checks simple translation variants, whichever provider is selected. |
 | Images | Generated locally with ComfyUI on your own NVIDIA GPU, or by a generator server you connect to. |
 
-The provider you pick in **Settings → Connections** serves every AI feature: story, answer checking, PDF analysis and new topics.
+The provider you pick in **Settings → Connections** serves the story, harder answer checks, PDF analysis and new topics. Simple checks stay on local Qwen.
 
 ## Install
 

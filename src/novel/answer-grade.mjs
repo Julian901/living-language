@@ -18,10 +18,10 @@ export function localAnswerGrade(answer,task){
 export async function assessAnswer(answer,task,{post,connection,enabled,localEnabled=false,onPending}={}){
  const local=localAnswerGrade(answer,task);
  if(local.score!==null)return local;
+ const allowLocal=localEnabled&&['production','construction'].includes(task.kind)&&!!variantReason({prompt:task.prompt,answers:task.answers,answer});
+ if(!enabled&&!allowLocal)return local;
  const cn=connection?.();
  const allowAnswerCheck=!!(enabled&&cn?.sharing&&cn.model);
- const allowLocal=!allowAnswerCheck&&localEnabled&&['production','construction'].includes(task.kind)&&!!variantReason({prompt:task.prompt,answers:task.answers,answer});
- if(!enabled&&!allowLocal)return local;
  if(!post||(!allowAnswerCheck&&!allowLocal))return {...local,reason:'Для проверки свободной формулировки подключи ИИ-модель в настройках.'};
  onPending?.();
  try{

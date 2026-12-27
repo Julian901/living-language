@@ -61,7 +61,7 @@ async function run(round,tasks,{post,settings,connection,record,valid=()=>true})
   if(retry?i!==index:r.grade?.score===1)continue;
   const task=tasks[i];
   const reference=retry&&r.grade?.kind==='spelling'?[...task.answers,r.grade.correction]:task.answers;
-  const grade=await assessAnswer(r.answer,{...task,answers:reference},{post,enabled:false,localEnabled:settings.qwenGrading!==false&&!(settings.semanticGrading!==false&&connection?.()?.sharing&&connection().model)});
+  const grade=await assessAnswer(r.answer,{...task,answers:reference},{post,enabled:false,localEnabled:settings.qwenGrading!==false});
   if(!valid())return;
   grades.set(i,grade);
   if(grade.score===null&&!retry){

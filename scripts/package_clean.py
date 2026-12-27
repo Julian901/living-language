@@ -18,7 +18,7 @@ for directory in ['src','mcp','tests','examples','public','dist']:
   entries[relative.as_posix()]=file.read_bytes()
 for name in ['install_generator.py','composite_scene.py','test_scene_composite.py','package_clean.py']:
  entries['scripts/'+name]=(ROOT/'scripts'/name).read_bytes()
-for name in ['generator-setup.md','scene-design.md','visual-engines-design.md','siwc-cookbook.md','linux-transfer.md']:
+for name in ['generator-setup.md','scene-design.md','visual-engines-design.md','linux-transfer.md']:
  content=(ROOT/'docs'/name).read_text(encoding='utf-8')
  if name=='linux-transfer.md':continue # Full backup instructions do not describe this distribution.
  entries['docs/'+name]=content.encode('utf-8')
