@@ -1,0 +1,56 @@
+[
+  {
+    "repo": "black-forest-labs/FLUX.2-klein-4b-fp8",
+    "revision": "5b4408e59397a4a37ccb46afe426d8ed86379441",
+    "source": "flux-2-klein-4b-fp8.safetensors",
+    "target": "diffusion_models/flux-2-klein-4b-fp8.safetensors",
+    "size": 4070624520,
+    "sha256": "97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6",
+    "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8/resolve/5b4408e59397a4a37ccb46afe426d8ed86379441/flux-2-klein-4b-fp8.safetensors?download=true"
+  },
+  {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "revision": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "source": "split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors",
+    "target": "text_encoders/qwen_3_4b_fp4_flux2.safetensors",
+    "size": 3848213998,
+    "sha256": "3eab03a77adb0ee5304a4e677d5c10ac22f9049c1d7c894adca4f8bb39206ca8",
+    "url": "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors?download=true"
+  },
+  {
+    "repo": "Comfy-Org/flux2-klein-4B",
+    "revision": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+    "source": "split_files/vae/flux2-vae.safetensors",
+    "target": "vae/flux2-vae.safetensors",
+    "size": 336211292,
+    "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+    "url": "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors?download=true"
+  },
+  {
+    "repo": "circlestone-labs/Anima",
+    "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+    "source": "split_files/diffusion_models/anima-turbo-v1.2.safetensors",
+    "target": "diffusion_models/anima-turbo-v1.2.safetensors",
+    "size": 4182230656,
+    "sha256": "61399914175858db09b03f329a93193277a8e682077695b5ee006c12fb22be21",
+    "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/diffusion_models/anima-turbo-v1.2.safetensors?download=true"
+  },
+  {
+    "repo": "circlestone-labs/Anima",
+    "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+    "source": "split_files/text_encoders/qwen_3_06b_base.safetensors",
+    "target": "text_encoders/qwen_3_06b_base.safetensors",
+    "size": 1192135096,
+    "sha256": "cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba",
+    "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/text_encoders/qwen_3_06b_base.safetensors?download=true"
+  },
+  {
+    "repo": "circlestone-labs/Anima",
+    "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+    "source": "split_files/vae/qwen_image_vae.safetensors",
+    "target": "vae/qwen_image_vae.safetensors",
+    "size": 253806246,
+    "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
+    "url": "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/vae/qwen_image_vae.safetensors?download=true"
+  }
+]

@@ -1,0 +1,446 @@
+import {worlds,worldById,isDeparture,isIntro,preview} from './worlds.mjs';
+import {stationTransition,beginWorld} from './story.mjs';
+import {practiceRows} from './practice-copy.mjs';
+import {STORY_LENGTHS,arcForTurn,canUseStaticArt,chapterLabel,ensureStoryArc,finalChapter,finishStory,localFinale,storyLength} from './story-arc.mjs';
+import {frameCueCrossing} from './visual-plan.mjs';
+import {resumeRound,currentIndex,passed,checking,submitRound,correction} from './practice-round.mjs';
+import {mountCurriculum} from './curriculum-ui.mjs';
+import {ensureCurriculum,recordUnitAttempt,refreshPracticeCopy} from './curriculum.mjs';
+import {expressionPlan,createExpressionWriter} from './text-expression.mjs';
+import {icon,portugueseKeys} from './ui.mjs';
+import {rememberAnswer,learningStats} from './learning-memory.mjs';
+import {SceneMediaPlayer} from './media.mjs';
+import {freshState,recordAttempt} from '../learning.js';
+import {createNovel,advanceNovel,cueCrossings,ART_STYLE,SOUND_IDS,practicedChoices,resolveStoryAction,storyQuestion,storyChoices,replanNovelPractice} from './story.mjs';
+import {SoundBank} from './audio.mjs';import {Weather} from './weather.mjs';
+const $=id=>document.getElementById(id),qa=new URLSearchParams(location.search).has('qa'),key=qa?'living-language-novel-qa-'+(new URLSearchParams(location.search).get('qa')||'1'):'living-language-v1';
+let profile=freshState(),novel,started=false,typing=false,frame=0,characters=0,fired=new Set(),lastAt=0,saveTimer,model='',provider='claude',busy=false;
+const playerId=qa?'qa':localStorage.getItem('living-language-player-id')??crypto.randomUUID();if(!qa)localStorage.setItem('living-language-player-id',playerId);
+let writeStoryText=null;
+let gateFocus=null;let generation={online:false,checking:true},providerState={connected:false,sharing:false,models:[]};
+const audio=new SoundBank(),weather=new Weather($('weather'));let preferences={speed:30,effects:true,volume:.38,generated:true};
+let transitioning=false,frameBlocked=false,drawToken=0,mediaSceneId=null,resetting=false;
+const playAvailable=()=>generation.online||canUseStaticArt(novel);
+const finalTurn=()=>!finalChapter(novel)&&arcForTurn(novel).stage==='finale';
+const beatButtonLabel=()=>novel.beat<novel.scene.beats.length-1?'Далее':finalChapter(novel)?'Завершить историю':'Перейти к практике';
+const media=new SceneMediaPlayer({status:(message,error)=>{if($('visual-status'))$('visual-status').textContent=message;if($('retry-visuals'))$('retry-visuals').hidden=!error;},changed:job=>{if(novel&&novel.visualJobId!==job.id){novel.visualJobId=job.id;persist();}document.body.dataset.visualJob=job.id;document.body.dataset.visualState=job.state;const entry=profile.storyLibrary?.find(e=>e.id===(novel?.storyId??'between-rains'));if(entry&&entry.id!=='between-rains'&&!entry.coverPrepared&&job.frames.base.status==='ready'&&entry.cover!==job.frames.base.url){entry.cover=job.frames.base.url;entry.coverPrepared=true;persist();}if(!started&&job.frames.base.status==='ready'&&media.loaded.has(job.frames.base.url))showArt(job.frames.base.url);}});
+function showArt(url){if(!url&&novel?.worldId)url=preview(worldById(novel.worldId));if(url){$('art').style.backgroundImage=`url("${url}")`;$('novel').classList.add('generated-art');$('art').dataset.frame=url;}else{$('art').style.backgroundImage='';$('novel').classList.remove('generated-art');delete $('art').dataset.frame;}}
+function prepareVisuals(){media.enabled=preferences.generated!==false&&!finalChapter(novel)&&!(canUseStaticArt(novel)&&(!generation.online||novel.staticArt));if(!media.enabled){if(mediaSceneId!==null){media.token++;media.job=null;}mediaSceneId=null;showArt(null);return;}const sceneKey=JSON.stringify([novel.scene.id,novel.scene.title,novel.scene.background,novel.scene.weather,novel.scene.beats,novel.scene.visuals]);if(mediaSceneId!==sceneKey){mediaSceneId=sceneKey;void media.prepare(novel.scene,novel.previousVisualJobId);}if(audio.context)void audio.prepare(novel.scene.beats.flatMap(b=>(b.cues??[]).map(c=>c.sound).filter(Boolean)));}
+async function retryVisuals(){try{if(media.job)await media.retry();else{mediaSceneId=null;prepareVisuals();}if(started&&novel.phase==='story')void drawBeat();}catch(e){toast(e.message);}}
+
+function text(parent,value,tag='p',cls){const el=document.createElement(tag);el.textContent=value;if(tag==='h2'&&parent===$('modal-content'))el.id='current-modal-title';if(cls)el.className=cls;parent.append(el);return el;}
+function button(parent,label,fn,cls){const el=document.createElement('button');el.type='button';el.textContent=label;if(cls)el.className=cls;el.onclick=fn;parent.append(el);return el;}
+function toast(value){$('toast').textContent=value;$('toast').hidden=false;setTimeout(()=>$('toast').hidden=true,4500);}
+async function post(path,value){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Запрос не выполнен'),{status:r.status});return data;}
+function persist(){if(resetting||!novel)return;profile.novel=novel;profile.novelPreferences={...preferences,provider,model};try{localStorage.setItem(key,JSON.stringify(profile));$('save-state').textContent='Сохранено на этом устройстве';}catch{$('save-state').textContent='Не удалось сохранить — Скачай сохранение в настройках';}if(!qa){clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{try{await post('/api/progress?player='+encodeURIComponent(playerId),profile);}catch{$('save-state').textContent='Сохранено в браузере · сервер недоступен';}},350);}document.body.dataset.phase=novel.phase;document.body.dataset.completed=String(novel.completed);document.body.dataset.chapter=String(novel.chapter);}
+function setScene(){const s=novel.scene;
+ const world=worldById(novel.worldId);
+ $('dialogue').classList.toggle('world-picker',novel.phase==='worlds');
+ $('visit-station').hidden=!world||!started;
+ document.querySelector('.scene-caption .eyebrow').textContent=world?world.name.toUpperCase():'ХРОНИКИ АВРОРЫ';
+ $('novel').dataset.background=s.background;$('scene-title').textContent=s.title;$('art').setAttribute('aria-label','Иллюстрация: '+s.title);$('chapter').textContent=isIntro(novel)?'Пролог':chapterLabel(novel);weather.set(novel.atmosphere??s.weather);if(started)audio.weather(novel.atmosphere??s.weather);}
+function stopTyping(){cancelAnimationFrame(frame);typing=false;}
+function cue(c){
+ if(c.sound)void audio.play(c.sound);
+ const effect=c.effect??(c.sound==='thunder'?'flash':null);
+ if(effect){weather.effect(effect);if(['rain','drizzle','clear','sun','fog','snow','wind','moonlight'].includes(effect)){novel.atmosphere=effect;audio.weather(effect);}}
+ const events=JSON.parse(document.body.dataset.cueEvents||'[]');events.push({scene:novel.scene.id,beat:novel.beat,anchor:c.anchor,sound:c.sound,effect,characters,at:performance.now()});document.body.dataset.cueEvents=JSON.stringify(events.slice(-40));
+}
+function revealArtCue(index,text,before,after,token){
+ if(!frameCueCrossing(media.frameCue(index),text,before,after))return;
+ void media.waitFor(index).then(url=>{if(token===drawToken&&novel.phase==='story'&&novel.beat===index)showArt(url);}).catch(e=>{if(token===drawToken)toast(e.message);});
+}
+async function drawBeat(){
+ stopTyping();const token=++drawToken;transitioning=true;frameBlocked=false;audio.beginBeat();
+ $('novel').classList.add('loading-frame');
+ try{
+  const url=await media.waitFor(novel.beat,{beforeCue:true});
+  if(token!==drawToken)return;
+  await audio.prepare(novel.scene.beats[novel.beat].cues?.map(c=>c.sound).filter(Boolean)??[]);
+  if(token!==drawToken)return;
+  showArt(url);
+ }catch(e){if(token!==drawToken)return;if(canUseStaticArt(novel)&&media.enabled){novel.staticArt=true;prepareVisuals();persist();return drawBeat();}frameBlocked=true;toast(e.message);$('dialogue-controls').replaceChildren();button($('dialogue-controls'),'Повторить подготовку кадров',retryVisuals,'primary');return;}
+ finally{if(token===drawToken){transitioning=false;$('novel').classList.remove('loading-frame');}}
+ characters=0;fired=new Set();const beat=novel.scene.beats[novel.beat];$('speaker').textContent=beat.speaker;$('content').replaceChildren();$('dialogue-controls').replaceChildren();
+ const p=text($('content'),'','p','story-text typing');p.setAttribute('aria-label',beat.text);const accent=expressionPlan(novel.scene);writeStoryText=createExpressionWriter(p,beat.text,accent?.beat===novel.beat?accent:null,{motion:preferences.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches});
+ button($('dialogue-controls'),'Показать текст',()=>{if(typing)finishBeat();else next();},'primary').id='next';
+ $('next').focus({preventScroll:true});typing=true;lastAt=performance.now();document.body.dataset.beat=String(novel.beat);
+ const tick=now=>{if(!typing||token!==drawToken)return;if(playAvailable()&&!$('modal').open&&!document.hidden&&now-lastAt>=preferences.speed){const before=characters;characters=Math.min(beat.text.length,characters+Math.min(4,Math.max(1,Math.floor((now-lastAt)/preferences.speed))));writeStoryText(characters);revealArtCue(novel.beat,beat.text,before,characters,token);for(const c of cueCrossings(beat,before,characters,fired))cue(c);lastAt=now;if(characters===beat.text.length){typing=false;p.classList.remove('typing');$('next').textContent=beatButtonLabel();return;}}frame=requestAnimationFrame(tick);};
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)finishBeat();else frame=requestAnimationFrame(tick);
+}
+function finishBeat(){const beat=novel.scene.beats[novel.beat],before=characters;characters=beat.text.length;stopTyping();const p=$('content').querySelector('.story-text');if(p){writeStoryText?.(characters);p.classList.remove('typing');}revealArtCue(novel.beat,beat.text,before,characters,drawToken);for(const c of cueCrossings(beat,before,characters,fired))cue(c);if($('next'))$('next').textContent=beatButtonLabel();}
+function next(){
+ if(!started||!playAvailable()||$('modal').open||busy||transitioning||frameBlocked||novel.phase!=='story')return;
+ if(typing)return finishBeat();
+ if(novel.beat<novel.scene.beats.length-1){novel.beat++;persist();drawBeat();return;}
+ if(finalChapter(novel)){
+  const entry=bookmarkScene(novel.scene);entry.finished=true;entry.totalChapters=ensureStoryArc(novel).total;
+  novel=finishStory(novel);persist();render();return;
+ }
+ novel.phase='table';persist();render();
+}
+function startNextStory(){
+ if(novel.phase!=='ended')return;
+ const index=(profile.storyLibrary?.length||1)+1;
+ novel=createNovel(profile,{storyId:'between-rains-'+crypto.randomUUID(),storyTitle:'Между дождями · прохождение '+index});
+ bookmarkScene(novel.scene);persist();paintGeneration();
+ if(generation.online){novel.startedAt=Date.now();persist();render();return;}
+ stopTyping();audio.beginBeat();audio.weather('clear');++drawToken;started=false;document.body.classList.remove('playing');$('dialogue').hidden=true;$('welcome').hidden=false;$('begin').textContent='Войти в историю';setScene();prepareVisuals();paintGeneration();
+}
+function endingScreen(box,controls){
+ $('speaker').textContent='История завершена';
+ text(box,'Конец','h2','action-title');
+ text(box,'Это прохождение сохранено в дневнике. Учебный прогресс и база знаний остаются с тобой.','p','subtle');
+ button(controls,'Новое прохождение',startNextStory,'primary');
+ button(controls,'Открыть дневник',journal,'text-button');
+}
+function table(parent){
+ const t=document.createElement('table');t.innerHTML='<thead><tr><th>Что тренируем</th><th>Как сказать по-португальски</th></tr></thead>';
+ const body=document.createElement('tbody');
+ for(const lesson of practiceRows(novel.scene.tasks)){
+  const row=text(body,'','tr');
+  text(row,lesson.title,'td');
+  const cell=text(row,lesson.rule,'td');
+  if(lesson.example)text(cell,lesson.example,'small');
+ }
+ t.append(body);parent.append(t);
+}
+function render(){novel=stationTransition(novel,profile);setScene();prepareVisuals();if(novel.phase==='story')return drawBeat();stopTyping();audio.beginBeat();const restToken=++drawToken;void media.waitFor(novel.beat,{continuation:true}).then(url=>{if(restToken===drawToken&&novel.phase!=='story')showArt(url);}).catch(()=>{});$('content').replaceChildren();$('dialogue-controls').replaceChildren();$('speaker').textContent=novel.phase==='action'?'Твой ход':novel.worldId?'Практика':'Практика с Ноксом';const box=$('content'),controls=$('dialogue-controls');if(isDeparture(novel)){departure(box,controls);persist();return;}if(novel.phase==='ended'){endingScreen(box,controls);return;}queueMicrotask(()=>{if(novel.phase!=='story'&&!$('modal').open)(box.querySelector('.choice-list button[aria-pressed="true"]')??box.querySelector('input,textarea')??controls.querySelector('button'))?.focus({preventScroll:true});});if(['table','practice'].includes(novel.phase)&&novel.scene.tasks.length===0){if(finalTurn()){text(box,'Последний выбор','h2','action-title');text(box,'Финал доступен и без выбранных упражнений.','p','subtle');button(controls,'Сделать последний ход',()=>{novel.phase='action';persist();render();},'primary');return;}text(box,'Выбери, что практиковать','h2','action-title');text(box,'Отметь хотя бы одну тему в базе знаний.','p','subtle');button(controls,'Открыть базу знаний',()=>settings('learn'),'primary');return;}if(novel.phase==='table'){text(box,'Что будем тренировать','h2','action-title');const tasks=novel.scene.tasks;
+ const intro=tasks.length===5&&tasks.slice(0,4).every(t=>t.kind==='production')&&tasks[4].kind==='verb-form'
+  ?'Сначала переведи четыре фразы. В пятом задании впиши одно слово.'
+  :'Впереди пять заданий. Пиши ответы по-португальски.';
+ text(box,intro,'p','subtle');table(box);button(controls,'Начать практику',()=>{novel.phase='practice';persist();render();},'primary');return;}if(novel.phase==='practice')return practice(box,controls);if(novel.phase==='action')return action(box);}
+function practice(box,controls){
+ const session=novel,round=resumeRound(session),tasks=session.scene.tasks;
+ const valid=()=>novel===session&&session.round===round&&session.scene.tasks===tasks;
+ const correct=round.rows.filter(r=>r.grade?.score===1).length;
+ if(passed(round)){
+  text(box,'Все пять ответов верны','h2','action-title');
+  button(controls,'Мой ход в истории',()=>{
+   if(!valid()||!passed(round))return;
+   novel.practiceReplies=round.rows.map(r=>r.answer);
+   novel.completed=5;novel.phase='action';persist();render();
+  },'primary');
+  return;
+ }
+ const i=currentIndex(round),entry=round.rows[i],task=tasks[i];
+ const progress=text(box,'','div','task-progress');
+ progress.setAttribute('role','progressbar');progress.setAttribute('aria-label',round.review?'Верных ответов':'Текущее задание');
+ progress.setAttribute('aria-valuemin','0');progress.setAttribute('aria-valuemax','5');
+ progress.setAttribute('aria-valuenow',String(round.review?correct:i+1));
+ round.rows.forEach((r,j)=>text(progress,'','span',(round.review?r.grade?.score===1:r.submitted||j===i)?'done':''));
+ text(box,round.review?'Исправь ответ '+(i+1)+' · Верно '+correct+' из 5':'Задание '+(i+1)+' из 5','div','section-label');
+ text(box,task.prompt,'h2','task-prompt');
+ const form=text(box,'','form');
+ text(form,task.kind==='verb-form'?'Напиши только глагол':'Ответ по-португальски','label').htmlFor='answer';
+ const row=text(form,'','div','answer-row');
+ const input=document.createElement('input');
+ Object.assign(input,{id:'answer',value:entry.answer,placeholder:task.kind==='verb-form'?'Одно слово':'Твой ответ',autocomplete:'off',required:true,maxLength:300});
+ row.append(input);
+ const check=text(row,round.review?'Проверить':i===4?'Проверить ответы':'Далее','button','primary');
+ check.type='submit';form.append(portugueseKeys(input));
+ if(round.review&&round.notice)text(box,round.notice,'p','subtle');
+ const feedback=text(box,round.review?correction(entry,task):'Проверим ответы после пятого задания.','p',round.review?'feedback':'subtle');
+ feedback.setAttribute('role','status');
+ input.oninput=()=>{entry.answer=input.value;};
+ const hint=button(controls,'Подсказка',()=>{entry.hinted=true;feedback.textContent=task.hint;persist();},'hint-button');
+ function lock(){
+  check.disabled=hint.disabled=input.disabled=true;
+  feedback.textContent=round.review?'Проверяю исправление…':'Проверяю ответы…';
+ }
+ if(checking(round))lock();
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(!valid()||checking(round)||!input.value.trim())return;
+  entry.answer=input.value.trim();lock();persist();
+  await submitRound(round,tasks,{
+   post,valid,settings:profile.settings,connection:()=>qa?null:{...providerState,model},
+   record:(t,answer,grade,hinted)=>{
+    const correct=grade.score===1;
+    const context=t.context||'novel:'+session.scene.id;
+    if(t.unitId)recordUnitAttempt(profile,t,{correct,grade,hinted,context});
+    else if(grade.score!==.5)recordAttempt(profile,t.skill,{correct,hinted,context});
+    const event=rememberAnswer(profile,{task:t,answer,correct,score:grade.score,hinted,sceneId:session.scene.id});
+    if(!qa)void post('/api/learning/attempt?player='+encodeURIComponent(playerId),event).catch(()=>{});
+   }
+  });
+  if(!valid())return;
+  novel.completed=round.rows.filter(r=>r.grade?.score===1).length;
+  novel.practiceReplies=round.rows.map(r=>r.grade?.score===1?r.answer:null);
+  persist();render();
+ };
+}
+function departure(box,controls){
+ const session=novel;
+ if(session.phase==='farewell'){
+  $('speaker').textContent='Нокс · хранитель станции';
+  text(box,'Нокс протягивает тебе билет. «Все пять ответов верны! Теперь выбирай, куда отправиться. Удачи тебе! Если появятся вопросы, ты всегда можешь вернуться на вокзал. Я буду здесь. Até logo! До встречи!»','p','story-text');
+  if(session.fromLegacy)button(controls,'Остаться в прежней истории',()=>{
+   novel={...profile.stationBackup,stayAtStation:true};persist();render();
+  },'text-button');
+  button(controls,'Выбрать мир',()=>{novel.phase='worlds';persist();render();},'primary');
+  return;
+ }
+ $('speaker').textContent='Вокзал Аврора';
+ $('chapter').textContent='12 направлений';
+ text(box,'Куда отправимся?','h2','action-title');
+ const grid=text(box,'','div','destinations');
+ const back=button(controls,'К Ноксу',()=>{
+  if(busy)return;
+  novel.phase='farewell';persist();render();
+ },'text-button');
+ const notice=text(controls,'Выбери мир для первой главы.','span','destination-status');
+ notice.setAttribute('role','status');
+ const start=button(controls,'Начать историю',async()=>{
+  const world=worldById(session.selectedWorld);
+  if(!world||busy||session!==novel)return;
+  if(!providerState.sharing||!model){notice.textContent='Подключи ИИ-модель в настройках.';settings('links');return;}
+  busy=true;back.disabled=true;start.disabled=true;grid.inert=true;
+  notice.textContent='Пишем первую главу «'+world.name+'»…';
+  try{
+   const result=await post('/api/novel/continue',{novel:{...session,worldId:world.id},profile,model,provider,action:'Выбираю мир «'+world.name+'».'});
+   if(session!==novel||resetting)return;
+   novel=beginWorld(session,result.scene,world.id,'world-'+crypto.randomUUID());
+   const entry=bookmarkScene(novel.scene);entry.cover=preview(world);
+   persist();paintGeneration();
+   $('dialogue').scrollTop=0;
+   box.replaceChildren();controls.replaceChildren();text(box,'Рисуем первую сцену…','p','story-text');
+   showArt(preview(world));render();
+  }catch{
+   notice.textContent='Не удалось создать главу. Проверь подключение модели и выбранные темы.';
+   start.textContent='Повторить';start.disabled=false;back.disabled=false;grid.inert=false;
+  }finally{busy=false;}
+ },'primary');
+ function select(w){
+  session.selectedWorld=w.id;
+  for(const item of grid.children)item.setAttribute('aria-pressed',String(item.dataset.world===w.id));
+  notice.textContent=w.name;start.disabled=false;persist();
+ }
+ start.disabled=true;
+ for(const w of worlds){
+  const card=button(grid,'',()=>select(w),'destination');
+  card.dataset.world=w.id;card.setAttribute('aria-pressed','false');
+  const img=new Image();img.src=preview(w);img.alt='';card.append(img);
+  text(card,w.genre,'small');text(card,w.name,'strong');text(card,w.hook,'span');
+ }
+ const current=worldById(session.selectedWorld);
+ if(current)select(current);
+ grid.scrollTop=0;
+ grid.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+}
+function visitStation(){
+ const box=modal('Вокзал Авроры');
+ const picture=new Image();picture.src='/novel/station-canonical-open.png';picture.alt='Нокс у выхода на платформу';picture.className='station-visit';box.append(picture);
+ text(box,'«С возвращением! Твоё место в истории я сохранил. Чем помочь?»','p','story-text');
+ for(const [q,a] of [
+  ['Как исправить ошибку?','После пяти заданий ты снова увидишь ответы с ошибками. Исправь их по очереди. Если застрянешь, нажми «Подсказка».'],
+  ['Как ответить герою?','Выбери подходящую реплику или напиши своё действие по-русски или по-португальски. Можно предложить свой план.'],
+  ['Как сменить темы?','Открой настройки и выбери «Обучение». Отметь темы, которые хочешь повторить. Прогресс по остальным сохранится.']
+ ]){
+  const item=text(box,'','details','station-question');text(item,q,'summary');text(item,a);
+ }
+ button(box,'Вернуться в историю',()=>$('modal').close(),'primary');
+}
+function action(box){
+ const closing=finalTurn();
+ text(box,closing?'Последний выбор':'Как ты ответишь?','h2','action-title');
+ text(box,storyQuestion(novel.scene),'p','situation-question');
+ const form=document.createElement('form'),choices=document.createElement('div');choices.className='choice-list';choices.setAttribute('role','group');choices.setAttribute('aria-label','Реплики из тренировки');form.append(choices);
+ if(novel.draft?.trim()==='Я подхожу к открытому окну.')novel.draft='';
+ if(!storyChoices(novel).some(c=>c.index===novel.selectedReply))novel.selectedReply=null;
+ const area=document.createElement('textarea');Object.assign(area,{id:'action',placeholder:'Eu…',maxLength:1800,value:novel.draft??''});
+ const updateSelection=()=>{choices.querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',String(!area.value.trim()&&novel.selectedReply===Number(btn.dataset.replyIndex))));area.classList.toggle('is-selected',novel.selectedReply==null);};
+ for(const choice of storyChoices(novel)){
+  const btn=button(choices,'',()=>{novel.selectedReply=choice.index;novel.draft='';area.value='';error.hidden=true;updateSelection();persist();});
+  btn.dataset.replyIndex=String(choice.index);text(btn,choice.reply,'span','reply-text');text(btn,choice.context,'small','reply-context');
+ }
+ text(form,'Своё действие','label').htmlFor='action';form.append(area,portugueseKeys(area));
+ const error=text(form,'Выбери реплику или напиши своё действие.','p','form-error');error.setAttribute('role','status');error.hidden=true;
+ const selectCustom=()=>{novel.selectedReply=null;error.hidden=true;updateSelection();persist();};area.onfocus=selectCustom;area.onclick=selectCustom;
+ area.oninput=()=>{novel.selectedReply=null;novel.draft=area.value;error.hidden=true;updateSelection();persist();};updateSelection();
+ const row=document.createElement('div');row.className='action-submit';const submit=document.createElement('button');Object.assign(submit,{type:'submit',className:'primary',textContent:closing?'Перейти к финалу':'Продолжить историю',id:'continue-story'});const shortcut=text(submit,'','small','space-hint');shortcut.innerHTML='<svg width="18" height="7" viewBox="0 0 18 7" fill="none"><path d="M2 1v4h14V1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';shortcut.setAttribute('aria-hidden','true');submit.setAttribute('aria-label',closing?'Перейти к финалу':'Продолжить историю');submit.setAttribute('aria-keyshortcuts','Space');row.append(submit);form.append(row);box.append(form);
+ const selection=()=>{const value=resolveStoryAction(novel);if(!value){error.hidden=false;error.textContent='Выбери реплику или напиши своё действие.';area.focus();}return value;};
+ const acceptScene=(scene,value,flags)=>{bookmarkScene(novel.scene);novel=advanceNovel(novel,scene,value,flags);bookmarkScene(novel.scene);persist();paintGeneration();render();};
+ const offline=closing?button(row,'Завершить без ИИ',()=>{const value=selection();if(value&&!busy)acceptScene(localFinale(novel,value),value);},'text-button'):null;
+ if(closing)text(form,'После этого хода будет эпилог, без нового круга заданий.','p','subtle');
+ form.onsubmit=async e=>{
+  e.preventDefault();if(busy)return;const value=selection();if(!value)return;
+  if(!providerState.sharing||!model){
+   if(offline){error.textContent='ИИ-модель не подключена. Можно прочитать готовый эпилог или подключить модель в настройках.';error.hidden=false;offline.focus();}
+   else{toast('В настройках подключи ИИ-модель.');settings('links');}
+   return;
+  }
+  busy=true;submit.disabled=true;if(offline)offline.disabled=true;submit.textContent=closing?'Готовим эпилог…':'История продолжается…';
+  try{const result=await post('/api/novel/continue',{action:value,novel,profile,provider,model});acceptScene(result.scene,value,result.flags);}
+  catch(err){error.textContent=err.message+(offline?' Твой выбор сохранён. Повтори или прочитай готовый эпилог ниже.':' Твой выбор сохранён. Проверь подключение модели в настройках и повтори.');error.hidden=false;submit.disabled=false;submit.textContent=closing?'Повторить генерацию финала':'Повторить продолжение';submit.append(shortcut);}
+  finally{busy=false;if(offline)offline.disabled=false;}
+ };
+
+}
+function modal(title){$('generation-gate').inert=true;const box=$('modal-content');box.replaceChildren();box.className='';$('modal').scrollTop=0;text(box,title,'h2');$('modal').setAttribute('aria-labelledby','current-modal-title');$('modal').showModal();return box;}
+function bookmarkScene(scene){
+ const storyId=scene.storyId??novel?.storyId??'between-rains';
+ profile.storyLibrary??=[];
+ if(profile.storyLibrary.some(entry=>!entry.chapters)){
+  const old=profile.storyLibrary;profile.storyLibrary=[{id:'between-rains',title:'Станция между дождями',cover:'/novel/station-storm.png',chapters:old.map(entry=>({id:entry.id,title:entry.title,beats:entry.beats??[]}))}];
+ }
+ let entry=profile.storyLibrary.find(e=>e.id===storyId);
+ if(!entry){entry={id:storyId,title:scene.storyTitle??(storyId==='between-rains'?'Станция между дождями':scene.title),cover:'/novel/station-storm.png',chapters:[],createdAt:Date.now()};profile.storyLibrary.push(entry);}
+ if(!entry.chapters.some(chapter=>chapter.id===scene.id))entry.chapters.push({id:scene.id,title:scene.title,beats:scene.beats});return entry;
+}
+function exportSave(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(profile,null,2)],{type:'application/json'}));a.download='living-language-save.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+function journal(){
+ const box=modal('Твои истории');box.className='library';
+ const stats=learningStats(profile),strip=document.createElement('div');strip.className='journal-stats';
+ for(const [name,value,label]of [['book',stats.constructs,'Конструкции'],['words',stats.words,'Слова'],['chat',stats.answers,'Ответы']]){const item=document.createElement('div');item.className='stat-chip';item.innerHTML=icon(name);const content=document.createElement('span');text(content,String(value),'strong');text(content,label,'small');item.append(content);strip.append(item);}box.append(strip);
+ const gallery=document.createElement('div');gallery.className='story-gallery';bookmarkScene(novel.scene);
+ for(const entry of profile.storyLibrary){
+  const card=button(gallery,'',()=>readStory(entry),'library-entry');
+  const image=document.createElement('img');image.src=entry.cover;image.alt='';card.append(image);
+  const info=text(card,'','span');
+  text(info,entry.title,'strong');
+  const count=entry.chapters.length;
+  text(info,(entry.finished?'Завершено':'В процессе')+' · '+count+' '+(count===1?'глава':count<5?'главы':'глав'),'small');
+  card.insertAdjacentHTML('beforeend',icon('arrow'));
+ }
+ box.append(gallery);
+}
+function readStory(entry){
+ const box=modal(entry.title);box.className='reader';
+ const tools=text(box,'','div','reader-tools');
+ button(tools,'← Все истории',journal,'text-button').focus();
+ const pages=text(box,'','article','reading');
+ const show=i=>{
+  const chapter=entry.chapters[i];pages.replaceChildren();
+  text(pages,'Глава '+(i+1)+(chapter.title!==entry.title?' · '+chapter.title:''),'h3');
+  for(const beat of chapter.beats){text(pages,beat.speaker,'h4');text(pages,beat.text);}
+  pages.scrollTop=0;
+ };
+ if(entry.chapters.length>1){
+  const picker=document.createElement('select');picker.setAttribute('aria-label','Глава');
+  entry.chapters.forEach((c,i)=>picker.add(new Option((i+1)+'. '+c.title,String(i))));
+  picker.onchange=()=>show(picker.selectedIndex);tools.append(picker);
+ }
+ if(entry.chapters.length)show(0);
+}
+function confirmProgressReset(){
+ const box=modal('Начать игру заново?');box.className='confirm';
+ text(box,'История и результаты тренировок начнутся с нуля. Разделы базы знаний, галочки и настройки сохранятся.');
+ text(box,'Предыдущее сохранение можно будет вернуть в настройках.','p','subtle');
+ button(box,'Отмена',()=>settings('saves')).focus();button(box,'Сбросить прогресс и начать заново',()=>replaceProgress(null),'danger');
+}
+async function replaceProgress(saved){
+ if(resetting)return;resetting=true;clearTimeout(saveTimer);
+ $('modal-content').querySelector('.form-error')?.remove();const buttons=$('modal-content').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+ try{
+  const library=ensureCurriculum(profile);
+  const next=saved??{...freshState(),settings:{...profile.settings},novelPreferences:{...preferences,provider,model},curriculum:{...library,revision:library.revision+1,evidence:{},recent:[]}};
+  // Keep a recoverable snapshot. Generated pictures and model files are reusable.
+  if(!saved)localStorage.setItem(key+'-before-reset',JSON.stringify({...profile,novel}));
+  if(!qa)await post('/api/progress?player='+encodeURIComponent(playerId),next);
+  localStorage.setItem(key,JSON.stringify(next));
+  location.reload();
+ }catch(e){resetting=false;buttons.forEach(b=>b.disabled=false);const error=text($('modal-content'),'Не удалось сохранить прогресс: '+e.message+'. Повтори попытку.','p','form-error');error.setAttribute('role','status');}
+}
+function progressSettings(box){
+ text(box,'Сохранение игры','h3');
+ text(box,'Скачай копию истории и результатов тренировок на это устройство.','p','subtle');
+ button(box,'Скачать сохранение',exportSave,'primary').insertAdjacentHTML('afterbegin',icon('download'));
+ text(box,'Сброс прогресса','h3');
+ text(box,'История и тренировки начнутся заново. База знаний и настройки сохранятся.','p','subtle');
+ button(box,'Начать игру заново',confirmProgressReset,'danger').id='reset-progress';
+ let backup;try{backup=JSON.parse(localStorage.getItem(key+'-before-reset')||'null');}catch{}
+ if(backup?.version===1)button(box,'Вернуть прогресс до сброса',()=>{
+  const content=modal('Вернуть прежнее сохранение?');content.className='confirm';
+  text(content,'Будет восстановлена история и учебный прогресс, сохранённые перед последним сбросом.');
+  button(content,'Отмена',()=>settings('saves')).focus();button(content,'Вернуть сохранение',()=>replaceProgress(backup),'primary');
+ });
+}
+function generationBadge(parent){const box=document.createElement('div');box.className='generation-status';box.dataset.generationStatus='true';parent.append(box);paintGeneration();return box;}
+function paintGeneration(){$('welcome-offline').hidden=playAvailable();for(const box of document.querySelectorAll('[data-generation-status]')){box.replaceChildren();const dot=document.createElement('span');dot.className='status-dot '+(generation.online?'online':'offline');box.append(dot,document.createTextNode(generation.checking?'Проверяем генерацию…':generation.online?`Online · ${generation.source==='author'?'ПК автора':'твой ПК'}`:'Offline · генерация недоступна'));}if($('begin'))$('begin').disabled=!playAvailable();const gate=$('generation-gate'),show=started&&!playAvailable(),wasHidden=gate.hidden;gate.hidden=!show;for(const child of $('novel').children)if(![gate,$('modal'),$('toast')].includes(child))child.inert=show;if(show&&wasHidden){gateFocus=document.activeElement;if(!$('modal').open)gate.querySelector('button')?.focus();}else if(!show&&!wasHidden&&gateFocus?.isConnected)gateFocus.focus({preventScroll:true});document.body.dataset.generatorOnline=String(generation.online);}
+async function checkGeneration(){try{const response=await fetch('/api/generation/status',{signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error();generation={...await response.json(),checking:false};}catch{generation={online:false,checking:false};}paintGeneration();}
+function offlineActions(parent){const copy=text(parent,'Если сервер автора недоступен, игра ищет генератор на твоём компьютере.','p','subtle');const row=document.createElement('div');row.className='connection-actions';const download=document.createElement('a');download.className='button-link';download.href='/downloads/Living-Language-Generator.zip';download.download='Living-Language-Generator.zip';download.innerHTML=icon('download')+'<span>Скачать программу</span>';row.append(download);button(row,'Проверить снова',checkGeneration,'text-button');parent.append(row);return copy;}
+async function settings(initial='game'){
+ const root=modal('Настройки');root.className='preferences';
+ const tabs=text(root,'','div','menu-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Разделы настроек');
+ const panels=new Map();
+ function activate(id){
+  for(const [name,{tab,panel}] of panels){
+   const active=name===id;
+   tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;panel.hidden=!active;
+  }
+ }
+ for(const [id,title,symbol] of [['game','Игра','settings'],['learn','Обучение','book'],['links','Подключения','spark'],['saves','Сохранения','download']]){
+  const tab=button(tabs,title,()=>activate(id));
+  tab.insertAdjacentHTML('afterbegin',icon(symbol));tab.id='tab-'+id;tab.setAttribute('role','tab');
+  const panel=text(root,'','div','menu-page');panel.id='page-'+id;panel.setAttribute('role','tabpanel');
+  tab.setAttribute('aria-controls',panel.id);panel.setAttribute('aria-labelledby',tab.id);
+  panels.set(id,{tab,panel});
+ }
+ tabs.onkeydown=e=>{
+  const list=[...tabs.children],i=list.indexOf(e.target);
+  const next={ArrowLeft:(i+list.length-1)%list.length,ArrowRight:(i+1)%list.length,Home:0,End:list.length-1}[e.key];
+  if(next===undefined)return;
+  e.preventDefault();list[next].focus();list[next].click();
+ };
+ activate(panels.has(initial)?initial:'game');
+ const box=panels.get('game').panel;
+ const preview=text(box,'','div','chapter-preview');
+ const cover=document.createElement('img');cover.alt='';cover.src=$('art').dataset.frame||'/novel/station-storm.png';preview.append(cover);
+ const meta=text(preview,'','div');text(meta,novel.scene.title,'h3');
+ const current=text(meta,'','p');
+
+ const arcBox=document.createElement('section');arcBox.className='settings-card ll-arc-settings';
+ text(arcBox,'Длина истории','h3');
+ const beforeStart=!started&&!novel.startedAt&&novel.chapter===0&&novel.beat===0&&novel.phase==='story';
+ const arcLabel=text(arcBox,beforeStart?'Для этого прохождения':'Для следующего прохождения','label');
+ const select=document.createElement('select');select.setAttribute('aria-label','Длина истории');
+ for(const len of STORY_LENGTHS){const opt=document.createElement('option');opt.value=String(len);opt.textContent=len+' глав'+(len===10?' · стандарт':'');select.append(opt);}
+ select.value=String(storyLength(profile.settings?.storyLength));arcLabel.append(select);
+ const arcHelp=text(arcBox,'','p','subtle');
+ const describe=()=>{current.textContent=chapterLabel(novel);arcHelp.textContent=beforeStart?'Финал входит в число глав.':'Длина текущей истории не изменится.';};
+ select.onchange=()=>{profile.settings.storyLength=storyLength(select.value);if(beforeStart){novel.arc={version:1,total:profile.settings.storyLength};setScene();}persist();describe();};
+ describe();box.append(arcBox);
+ mountCurriculum(panels.get('learn').panel,{profile,persist,post,connection:()=>({...providerState,model}),refreshPlan:()=>replanNovelPractice(novel,profile)});
+ const progress=document.createElement('section');progress.className='settings-card';progressSettings(progress);
+ const sound=document.createElement('section');sound.className='settings-card';text(sound,'Звук','h3');
+ const label=text(sound,'Громкость','label'),row=document.createElement('div');row.className='volume-row';const range=document.createElement('input'),value=document.createElement('output');Object.assign(range,{type:'range',min:'0',max:'1',step:'.01',value:String(preferences.volume)});range.setAttribute('aria-label','Громкость');value.textContent=Math.round(preferences.volume*100)+'%';range.oninput=()=>{preferences.volume=Number(range.value);audio.setVolume(preferences.volume);value.textContent=Math.round(preferences.volume*100)+'%';persist();};row.append(range,value);label.append(row);box.append(sound);
+ const narrator=document.createElement('section');narrator.className='settings-card';text(narrator,'ИИ-модель','h3');
+ const providerLabel=text(narrator,'Кто отвечает за всё: историю, проверку ответов, PDF и темы','label'),providerSelect=document.createElement('select');providerSelect.setAttribute('aria-label','ИИ-провайдер');for(const [value,name] of [['claude','Claude'],['chatgpt','ChatGPT']]){const option=document.createElement('option');option.value=value;option.textContent=name;providerSelect.append(option);}providerSelect.value=provider;providerLabel.append(providerSelect);
+ const status=text(narrator,'Проверяем подключение…','p','connection-copy');const actions=document.createElement('div');actions.className='connection-actions';narrator.append(actions);
+ providerSelect.onchange=async()=>{provider=preferences.chosenProvider=providerSelect.value;model='';persist();await checkProviders(status,narrator,connect);};
+ const authLink=document.createElement('a');authLink.className='button-link auth-fallback';authLink.textContent='Открыть вход в ChatGPT';authLink.target='_blank';authLink.rel='noopener';authLink.hidden=true;narrator.append(authLink);const connect=button(actions,'Подключить ChatGPT',async()=>{try{const result=await post('/api/chatgpt/sign-in',{});authLink.href=result.url;authLink.hidden=false;window.open(result.url,'_blank','noopener');status.textContent='Заверши вход. Если новое окно не открылось, используй ссылку ниже, затем проверь подключение.';}catch(e){status.textContent=e.message;}},'primary');
+ button(actions,'Проверить подключение',()=>checkProviders(status,narrator,connect),'text-button');
+ const disconnect=button(actions,'Отключить',async()=>{await post('/api/chatgpt/sign-out',{});model='';persist();await checkProviders(status,narrator,connect);},'text-button');
+ disconnect.dataset.disconnect='';disconnect.hidden=!providerState.connected;
+ const images=text(panels.get('links').panel,'','section','settings-card');
+ const qwen=document.createElement('section');qwen.className='settings-card';
+ text(qwen,'Qwen4','h3');
+ const info=text(qwen,'Проверяю подключение…','p','connection-copy');
+ const toggle=text(qwen,'','label','ll-ocr-option');
+ const useLocal=document.createElement('input');useLocal.type='checkbox';useLocal.checked=profile.settings?.qwenGrading!==false;
+ useLocal.onchange=()=>{profile.settings.qwenGrading=useLocal.checked;persist();};
+ toggle.append(useLocal,'Проверять простые варианты перевода на этом компьютере, когда ИИ-модель не подключена');
+ async function checkLocal(){
+  let ready=false;
+  try{ready=(await (await fetch('/api/qwen/status',{cache:'no-store'})).json()).ready;}catch{}
+  info.textContent=ready?'Подключён локально. Проверяет сокращения, местоимения и порядок слов.':'Не подключён. Точные ответы по-прежнему проверяет игра.';
+ }
+ void checkLocal();
+ const retry=text(qwen,'','div','connection-actions');button(retry,'Проверить подключение Qwen4',checkLocal,'text-button');
+ images.before(narrator,qwen);text(images,'Генерация изображений','h3');generationBadge(images);offlineActions(images);
+ panels.get('saves').panel.append(progress);void checkGeneration();await checkProviders(status,narrator,connect);
+}
+async function checkProviders(status,box,connect){try{
+ const response=await fetch('/api/novel/providers');const data=await response.json();providerState={sharing:data[provider].connected,...data[provider]};
+ if(!providerState.models?.some(entry=>entry.slug===model))model=providerState.models?.[0]?.slug??model;
+ const chatgpt=provider==='chatgpt',ready=providerState.sharing&&providerState.models?.length>0;
+ if(status)status.textContent=ready?'Подключён. Эта модель пишет историю, проверяет ответы и разбирает материалы.':!chatgpt?'Выполни в терминале claude auth login и проверь снова.':providerState.sharing?data.modelsError??'Нет доступных моделей. Проверь разрешение подписки и повтори проверку.':providerState.connected?'Вход выполнен. Разреши использование подписки.':'Подключи ChatGPT.';
+ if(box){box.querySelector('[data-disconnect]').hidden=!chatgpt||!providerState.connected;box.querySelector('[data-models]')?.remove();}
+ if(connect)connect.hidden=!chatgpt||ready;
+ if(ready&&box){const label=text(box,'Модель','label');label.dataset.models='true';const select=document.createElement('select');select.setAttribute('aria-label','Модель');for(const entry of providerState.models){const option=document.createElement('option');option.value=entry.slug;option.textContent=entry.display_name;select.append(option);}select.value=model;select.onchange=()=>{model=select.value;persist();};label.append(select);persist();}
+ }catch{if(status)status.textContent='Подключение временно недоступно. Твой прогресс сохранён.';}}
+function soundButton(){const muted=audio.muted;$('sound').innerHTML=icon(muted?'muted':'sound');$('sound').dataset.muted=String(muted);$('sound').setAttribute('aria-label',muted?'Включить звук':'Выключить звук');$('sound').setAttribute('aria-pressed',String(muted));}
+function dismissIntro(){$('intro-hints').classList.add('dismissed');}
+async function init(){try{let saved=JSON.parse(localStorage.getItem(key)||'null');if(!saved&&!qa){const r=await fetch('/api/progress?player='+encodeURIComponent(playerId));if(r.ok)saved=await r.json();}if(saved?.version===1)profile={...profile,...saved,settings:{...profile.settings,...saved.settings}};}catch{}novel=profile.novel?.version===1?profile.novel:createNovel(profile);ensureCurriculum(profile);if(!novel.scene||!Array.isArray(novel.scene.tasks))novel=createNovel(profile);ensureStoryArc(novel,profile.settings?.storyLength);novel=stationTransition(novel,profile);if(isIntro(novel)&&['arrival','arrival-live-v1','arrival-live-v2','arrival-live-v3'].includes(novel.scene.id)){novel.scene={...createNovel(profile).scene,tasks:novel.scene.tasks};novel.beat=Math.min(novel.beat,novel.scene.beats.length-1);}replanNovelPractice(novel,profile);refreshPracticeCopy(novel.scene.tasks);preferences={...preferences,...profile.novelPreferences};provider=preferences.chosenProvider??'claude';preferences.generated=true;model=profile.novelPreferences?.model??'';weather.active=preferences.effects;audio.setVolume(preferences.volume);setScene();prepareVisuals();if(profile.novel)$('begin').textContent=novel.phase==='ended'?'Открыть завершённую историю':'Продолжить историю';$('begin').onclick=async()=>{if(!playAvailable()){checkGeneration();return;}started=true;novel.startedAt??=Date.now();document.body.classList.add('playing');dismissIntro();$('welcome').hidden=true;$('dialogue').hidden=false;try{await audio.unlock();audio.weather(novel.scene.weather);}catch{toast('Звук недоступен в этом браузере. Историю можно читать без него.');}render();persist();};$('sound').onclick=async()=>{try{await audio.unlock();audio.toggle();preferences.muted=audio.muted;soundButton();$('sound').classList.add('is-toggling');setTimeout(()=>$('sound').classList.remove('is-toggling'),300);persist();}catch{toast('Браузер не смог включить звук. Проверь разрешения воспроизведения.');}};if($('retry-visuals'))$('retry-visuals').onclick=retryVisuals;$('novel').addEventListener('click',e=>{if(e.button!==0||e.target.closest('button,a,input,textarea,select,dialog,#welcome'))return;next();});$('visit-station').onclick=visitStation;$('journal').onclick=journal;$('settings').onclick=settings;$('close-modal').onclick=()=>$('modal').close();$('modal').addEventListener('close',()=>{$('generation-gate').inert=false;if(started&&!busy&&playAvailable()&&['table','practice','action'].includes(novel.phase))render();if(started&&!playAvailable())$('generation-gate').querySelector('button')?.focus();});document.addEventListener('keydown',e=>{if(e.code==='Escape'){e.preventDefault();if($('modal').open)$('modal').close();else settings();return;}if(e.target instanceof HTMLElement&&e.target.matches('input,textarea,select,button'))return;if(e.code==='Space'&&!e.repeat){e.preventDefault();if(started&&playAvailable()&&!$('modal').open&&!busy&&novel.phase==='action')$('continue-story')?.form.requestSubmit();else next();}});window.addEventListener('beforeunload',()=>{if(resetting)return;profile.novel=novel;try{localStorage.setItem(key,JSON.stringify(profile));}catch{}});document.addEventListener('visibilitychange',()=>{if(audio.context){if(document.hidden)audio.context.suspend();else if(started)audio.context.resume();}});bookmarkScene(novel.scene);audio.muted=!!preferences.muted;soundButton();button($('generation-offline-actions'),'Открыть настройки',()=>settings('links'),'primary');$('open-connection').onclick=()=>settings('links');$('generation-recheck').onclick=checkGeneration;void checkGeneration();setInterval(checkGeneration,5000);setTimeout(dismissIntro,7000);void checkProviders(null,null,null);document.body.dataset.style=ART_STYLE;document.body.dataset.ready='true';}
+init();

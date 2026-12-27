@@ -1,0 +1,4 @@
+import { type RpgPlayerHooks } from '@rpgjs/server';
+import scene from '../../world/scene.json';
+import {openCell} from '../../world/wander.mjs';
+export const player:RpgPlayerHooks={async onConnected(player){player.name='Путешественник';player.setGraphic('hero');player.setHitbox(24,20);player.speed=3;let spawn={x:scene.spawn[0],y:scene.spawn[1]};if(typeof localStorage!=='undefined'){try{const qa=new URLSearchParams(location.search).has('qa'),saved=JSON.parse(localStorage.getItem(qa?'living-language-qa':'living-language-v1')||'null'),p=saved?.rpgPosition;if(Number.isFinite(p?.x)&&Number.isFinite(p?.y)&&[[0,0],[24,0],[0,20],[24,20]].every(([dx,dy])=>openCell(scene,Math.floor((p.x+dx)/scene.tileSize),Math.floor((p.y+dy)/scene.tileSize))))spawn=p;}catch{}}await player.changeMap('aurora',spawn);}};

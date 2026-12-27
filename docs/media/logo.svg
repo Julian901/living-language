@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="240" viewBox="0 0 960 240" role="img" aria-label="Living Language">
+  <rect width="960" height="240" rx="28" fill="#101828"/>
+  <g transform="translate(70 40)">
+    <path d="M0 160V76a70 70 0 0 1 140 0v84" fill="none" stroke="#e9c48a" stroke-width="6" stroke-linecap="round"/>
+    <path d="M70 36c6 33 15 42 48 48-33 6-42 15-48 48-6-33-15-42-48-48 33-6 42-15 48-48z" fill="#ffe6c9"/>
+    <path d="M22 142l-7 18M50 142l-7 18M104 142l-7 18M132 142l-7 18" stroke="#6fa8dc" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <text x="262" y="126" font-family="Georgia, 'Times New Roman', serif" font-size="70" fill="#ffe6c9">Living Language</text>
+  <text x="266" y="170" font-family="Helvetica, Arial, sans-serif" font-size="22" letter-spacing="4" fill="#e9c48a">STORIES WHERE A LANGUAGE LIVES</text>
+</svg>

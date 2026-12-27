@@ -1,0 +1,15 @@
+node_modules/
+dist/
+data/*.json
+data/generated/
+*.log
+
+data/players/
+data/generator-service/
+data/generation-router.json
+public/downloads/
+
+public/ocr/
+data/qwen/
+docs/siwc-cookbook.md
+__pycache__/

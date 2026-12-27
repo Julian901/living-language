@@ -1,0 +1,10 @@
+{
+  "id":"fountain-meeting",
+  "title":"Встреча у фонтана",
+  "npc":"joao",
+  "skills":["aqui","ai"],
+  "tasks":[
+    {"skill":"aqui","prompt":"Жуан не заметил тебя. Скажи: «Я здесь».","answers":["Eu estou aqui","Estou aqui","Eu tô aqui","Tô aqui"],"hint":"Eu estou…","explanation":"Aqui — там, где находится говорящий."},
+    {"skill":"ai","prompt":"Теперь спроси Жуана: «Ты там?»","answers":["Você está aí","Você tá aí","Tá aí","Está aí"],"hint":"Você está…","explanation":"Aí — место собеседника. Разговорное tá подходит."}
+  ]
+}
