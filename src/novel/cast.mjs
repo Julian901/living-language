@@ -1,33 +1,56 @@
 // Who is who in the current story. Speakers are listed at once; Qwen reads each
 // finished chapter in the background and adds names with a short description.
-const plain=name=>String(name).split('·')[0].trim().toLowerCase().replace(/ё/g,'е');
-const skip=/^(рассказчик|игрок|капитан|ты|вы|я|матросы|команда)$/u;
+import {icon} from './ui.mjs';
+const short=name=>String(name).split('·')[0].trim();
+// Russian case endings must not turn one person into several: Биа, Бия, Бие.
+const stem=word=>word.length<3?word:word.replace(/(?:ей|ой|ею|ою|ем|ом|[аеиоуыэюяй])$/u,'');
+const keyOf=name=>short(name).toLowerCase().replace(/ё/g,'е').split(/\s+/u).map(stem).join(' ');
+const skip=/^(рассказчик|игрок|капитан|ты|вы|я|матросы|команда)$/iu;
 
 export function addCharacters(cast,list){
  for(const {name,about} of list){
-  const key=plain(name),old=cast.list.find(c=>plain(c.name)===key);
-  if(!key||skip.test(key))continue;
-  if(!old)cast.list.push({name:String(name).split('·')[0].trim().slice(0,40),about:String(about??'').slice(0,160)});
-  else if(!old.about&&about)old.about=String(about).slice(0,160);
+  if(!short(name)||skip.test(short(name)))continue;
+  const key=keyOf(name),info=String(about??'').slice(0,160),old=cast.list.find(c=>keyOf(c.name)===key);
+  if(!old)cast.list.push({name:short(name).slice(0,40),about:info});
+  else if(info.length>old.about.length)old.about=info; // the fuller description wins
  }
 }
 
-let running=false,open=false,panel=null;
+let running=false,open=false,panel=null,toggle=null;
 
-export function castPanel(novel){
- panel=document.createElement('details');panel.className='cast-panel';panel.open=open;
- panel.ontoggle=event=>{open=event.target.open;};
- paint(novel.cast);return panel;
+export function removeCast(){panel?.remove();toggle?.remove();panel=toggle=null;}
+// The button sits beside the hint; the list unfolds under the controls.
+export function mountCast(novel,controls){
+ removeCast();
+ toggle=document.createElement('button');toggle.type='button';toggle.className='cast-button';
+ toggle.setAttribute('aria-controls','cast-panel');
+ panel=document.createElement('div');panel.id='cast-panel';panel.className='cast-panel';
+ toggle.onclick=()=>{open=!open;show();if(open)setTimeout(()=>panel?.scrollIntoView({block:'nearest',behavior:'smooth'}),320);};
+ const hint=controls.querySelector('.hint-button');
+ if(hint)hint.after(toggle);else controls.prepend(toggle);
+ controls.after(panel);
+ paint(novel.cast);
+ show();
+}
+function show(){
+ panel?.classList.toggle('open',open);
+ toggle?.setAttribute('aria-expanded',String(open));
 }
 function paint(cast){
  if(!panel)return;
- const add=(parent,tag,value)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;};
+ const add=(parent,tag,value,cls)=>{const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;parent.append(el);return el;};
+ toggle.innerHTML=icon('people')+'<span>Персонажи</span>';
+ add(toggle,'b',String(cast?.list.length??0));
+ toggle.classList.toggle('reading',running);
  panel.replaceChildren();
- add(panel,'summary','Персонажи · '+(cast?.list.length??0));
- const list=add(panel,'dl','');
- for(const c of cast?.list??[]){add(list,'dt',c.name);add(list,'dd',c.about||'Описание появится, когда Qwen прочитает главу.');}
+ const body=add(add(panel,'div','','cast-clip'),'div','','cast-body');
+ (cast?.list??[]).forEach((c,i)=>{
+  const card=add(body,'article','');card.style.setProperty('--i',i);
+  add(card,'span',c.name[0],'cast-face').setAttribute('aria-hidden','true');
+  add(card,'strong',c.name);add(card,'p',c.about||'Описание появится, когда Qwen прочитает главу.');
+ });
  const note=running?'Qwen читает историю…':(cast?.list.length?'':'Пока никого. Персонажи появятся по ходу истории.');
- if(note)add(panel,'small',note);
+ if(note)add(body,'small',note);
 }
 
 // One chapter per request keeps the local model within its small context.
@@ -35,6 +58,8 @@ export async function syncCast({novel,library,post,current,save}){
  const storyId=novel.storyId??'between-rains';
  if(novel.cast?.storyId!==storyId)novel.cast={storyId,done:[],list:[]};
  const cast=novel.cast;
+ // Merge duplicates saved by earlier versions.
+ const saved=cast.list;cast.list=[];addCharacters(cast,saved);
  const chapters=[...(library?.find(e=>e.id===storyId)?.chapters??[])];
  if(novel.phase!=='story'&&novel.scene.beats&&!chapters.some(c=>c.id===novel.scene.id))chapters.push(novel.scene);
  for(const chapter of chapters)addCharacters(cast,chapter.beats.filter(b=>b.speaker).map(b=>({name:b.speaker,about:b.speaker.split('·')[1]?.trim()??''})));
@@ -49,7 +74,7 @@ export async function syncCast({novel,library,post,current,save}){
    const {characters}=await post('/api/qwen/characters',{known:cast.list.filter(c=>c.about).map(c=>c.name),text});
    addCharacters(cast,characters);cast.done.push(chapter.id);save();
   }
- }catch{panel?.remove();return;} // no panel without a working Qwen
+ }catch{removeCast();return;} // no button without a working Qwen
  finally{running=false;}
  if(current()?.cast===cast)paint(cast);
 }
