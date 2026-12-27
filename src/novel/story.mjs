@@ -3,7 +3,7 @@ import {passed} from './practice-round.mjs';
 import {arcForTurn,ensureStoryArc,finalChapter,storyLength} from './story-arc.mjs';
 import {STATION_FACE,STATION_PAW,STATION_DOOR} from './regions.mjs';
 import {validateVisuals,normalizeCue} from './visual-plan.mjs';
-import {planTasks,ensureCurriculum,isTaskEnabled} from './curriculum.mjs';
+import {planTasks,ensureCurriculum,isTaskEnabled,PLAN_VERSION} from './curriculum.mjs';
 export const ART_STYLE='aurora-painted-v1';
 export {SOUND_IDS} from './sound-catalog.mjs';
 import {SOUND_IDS} from './sound-catalog.mjs';
@@ -27,7 +27,7 @@ function weaveLocal(scene){
  const clue=CLUES[t.unitId]||'В журнале нашлась заметка на тему «'+String(t.unitTitle).slice(0,90)+'». Нокс предлагает использовать её как ключ к загадке.';
  scene.beats[last]={...b,text:clue+' '+b.text};return scene;
 }
-export function opening(profile){return weaveLocal({curriculumRevision:ensureCurriculum(profile).revision,id:'arrival-live-v3',title:'Станция между дождями',actionQuestion:'Нокс спрашивает: «Você está aí?»',background:'station',weather:'rain',mood:'Тайна · тёплый свет · гроза',source:'local',beats:[
+export function opening(profile){return weaveLocal({curriculumRevision:ensureCurriculum(profile).revision,planVersion:PLAN_VERSION,id:'arrival-live-v3',title:'Станция между дождями',actionQuestion:'Нокс спрашивает: «Você está aí?»',background:'station',weather:'rain',mood:'Тайна · тёплый свет · гроза',source:'local',beats:[
  line('Рассказчик','У этой станции нет адреса. Только тёплый свет, мокрые витражи и поезд, который появляется в расписании, когда кто-то решает изменить свою историю.'),
  {speaker:'Нокс · хранитель станции',text:'«СЛУШАТЬ ВСЕМ ВНИМАТЕЛЬНО!» — Нокс поднимает сжатый кулак. «Не подходите к краю платформы. Этот поезд ещё не решил, где остановиться».',cues:[{effect:'shake',anchor:'СЛУШАТЬ ВСЕМ ВНИМАТЕЛЬНО!'}]},
  line('Рассказчик','Нокс опустил лапу, успокоился и открыл дверь на платформу. В зал ворвались холодный воздух и запах мокрого железа. За порогом двигались огни поезда.','door','открыл дверь'),
@@ -82,16 +82,17 @@ export function validateScene(v,profile,{plannedTasks,visualOnly=false,finale=fa
  if(!finale&&(!Array.isArray(v.choices)||v.choices.length>3||v.choices.some(x=>!str(x,250))))throw Error('Неверные варианты действия');
  const visuals=validateVisuals(v.visuals);if(visuals?.variants.some(x=>x.beat>=beats.length))throw Error('Кадр ссылается на отсутствующую реплику');
  const memory=v.memory&&typeof v.memory==='object'?{summary:String(v.memory.summary??'').slice(0,3000),facts:(Array.isArray(v.memory.facts)?v.memory.facts:[]).filter(x=>typeof x==='string').slice(0,32).map(x=>x.slice(0,240)),openThreads:(Array.isArray(v.memory.openThreads)?v.memory.openThreads:[]).filter(x=>typeof x==='string').slice(0,16).map(x=>x.slice(0,240))}:undefined;
- return {curriculumRevision:c.revision,...(typeof v.storyId==='string'&&/^[a-z0-9-]{1,60}$/.test(v.storyId)?{storyId:v.storyId,storyTitle:String(v.storyTitle??v.title).slice(0,120)}:{}),...(memory?{memory}:{}),...(visuals?{visuals}:{}),id:v.id,title:v.title,...(!finale&&str(v.actionQuestion,600)?{actionQuestion:v.actionQuestion}:{}),background:v.background,weather:v.weather,mood:str(v.mood,120)?v.mood:'Станция Аврора',beats,tasks,choices:finale?[]:[...v.choices],source:'ai'};
+ return {curriculumRevision:c.revision,...(plannedTasks?{planVersion:PLAN_VERSION}:{}),...(typeof v.storyId==='string'&&/^[a-z0-9-]{1,60}$/.test(v.storyId)?{storyId:v.storyId,storyTitle:String(v.storyTitle??v.title).slice(0,120)}:{}),...(memory?{memory}:{}),...(visuals?{visuals}:{}),id:v.id,title:v.title,...(!finale&&str(v.actionQuestion,600)?{actionQuestion:v.actionQuestion}:{}),background:v.background,weather:v.weather,mood:str(v.mood,120)?v.mood:'Станция Аврора',beats,tasks,choices:finale?[]:[...v.choices],source:'ai'};
 }
 // Replace stale future exercises in place without granting or deleting evidence.
 // Already-submitted answers stay part of the chapter history, not a new target.
 export function replanNovelPractice(novel,profile){
  if(!novel?.scene||isDeparture(novel)||finalChapter(novel)||novel.phase==='ended')return false;
  const c=ensureCurriculum(profile),scene=novel.scene,old=Array.isArray(scene.tasks)?scene.tasks:[],finished=Math.min(5,Math.max(0,Math.floor(novel.completed||0)));
- if(scene.curriculumRevision===c.revision&&old.length>0&&old.slice(novel.round?0:finished).every(t=>isTaskEnabled(profile,t)))return false;
+ const current=scene.curriculumRevision===c.revision&&scene.planVersion===PLAN_VERSION;
+ if(current&&old.length>0&&old.slice(novel.round?0:finished).every(t=>isTaskEnabled(profile,t)))return false;
  const next=fiveTasks(profile,novel.chapter||0);
- if(!old.length&&!next.length&&scene.curriculumRevision===c.revision)return false;
+ if(!old.length&&!next.length&&current)return false;
  // A mixed batch can have gaps. Only carry forward a consecutive verified prefix.
  let retain=next.length?Math.min(finished,old.length):0;
  if(novel.round&&novel.phase!=='action'){
@@ -101,7 +102,7 @@ export function replanNovelPractice(novel,profile){
  }
  const kept=old.slice(0,retain),keys=new Set(kept.map(t=>t.unitId+'/'+t.itemId+'/'+t.taskId));
  const ordered=[...next.filter(t=>!keys.has(t.unitId+'/'+t.itemId+'/'+t.taskId)),...next.filter(t=>keys.has(t.unitId+'/'+t.itemId+'/'+t.taskId))];
- scene.tasks=[...kept,...ordered.slice(0,Math.max(0,5-retain))];scene.curriculumRevision=c.revision;
+ scene.tasks=[...kept,...ordered.slice(0,Math.max(0,5-retain))];scene.curriculumRevision=c.revision;scene.planVersion=PLAN_VERSION;
  novel.completed=retain;novel.practiceReplies=(novel.practiceReplies||[]).slice(0,retain);
  if(!(retain===5&&novel.phase==='action')){
    novel.attempted=false;novel.hinted=false;novel.feedback=null;novel.selectedReply=null;

@@ -1319,3 +1319,9 @@ h1 {
  .destination-status {flex:0 0 100%;order:-1}
  .world-picker #dialogue-controls button {padding:9px 12px}
 }
+#welcome-offline{flex-wrap:wrap}
+.cast-panel{margin-top:14px;border-top:1px solid #ffffff24;padding-top:10px}
+.cast-panel summary{cursor:pointer}
+.cast-panel dl{max-height:180px;overflow:auto;margin:8px 0}
+.cast-panel dt{font-weight:700}
+.cast-panel dd{margin:0 0 8px;opacity:.82}

@@ -236,6 +236,40 @@ export function recordUnitAttempt(profile,task,{correct=false,score,grade,hinted
 }
 const priority=(s,now)=>s?.corrective&&s.due<=now?0:s?.attempts&&s.due<=now?1:!s?.attempts?2:s.corrective?3:4;
 const reason=(s,now)=>!s?.attempts?'Новая тема':s.corrective?'Повтор после ошибки':s.due<=now?'Повторение':'Закрепление';
+// Bump when the selection rules change: stored chapters are then re-planned once.
+export const PLAN_VERSION=2;
+// A block mixes at most two weak targets, due reviews and at least two new ones.
+// Targets of the previous block rest for a chapter, so one mistake cannot fill every chapter.
+function chooseBlock(c,pool,n,rotation){
+ const previous=new Set();
+ if(n>=4)for(let i=c.recent.length-1;i>=0&&previous.size<n;i--)previous.add(c.recent[i].unitId+'/'+c.recent[i].coverageId);
+ const rested=x=>!previous.has(x.u.id+'/'+x.a.id),chosen=[];
+ const take=(list,max)=>{for(const x of list){if(max<=0||chosen.length>=n)break;if(!chosen.includes(x)){chosen.push(x);max--;}}};
+ const byDue=(a,b)=>(a.s?.due||0)-(b.s?.due||0)||a.ui-b.ui||a.j-b.j;
+ const weak=pool.filter(x=>x.s?.corrective&&rested(x)).sort(byDue);
+ const due=pool.filter(x=>x.s?.attempts&&!x.s.corrective&&x.tier===1&&rested(x)).sort(byDue);
+ // New material opens gradually: started units and imported PDFs, then the next
+ // unit once a quarter of every open one has been seen.
+ const units=[...new Set(pool.map(x=>x.u))];
+ const share=u=>{const all=pool.filter(x=>x.u===u);return all.filter(x=>x.s?.attempts).length/all.length;};
+ const open=units.filter(u=>share(u)>0||u.source?.kind==='pdf');
+ if(open.every(u=>share(u)>=.25)){const next=units.find(u=>!open.includes(u));if(next)open.push(next);}
+ const queues=open.map(u=>pool.filter(x=>x.u===u&&!x.s?.attempts&&rested(x)).sort((a,b)=>a.weight-b.weight||a.j-b.j)).filter(q=>q.length);
+ const fresh=[];
+ for(let i=0;fresh.length<pool.length&&queues.some(q=>i<q.length);i++)
+  for(let k=0;k<queues.length;k++){const x=queues[(k+rotation)%queues.length][i];if(x)fresh.push(x);}
+ take(weak,n>1?Math.ceil(n*.4):1);
+ take(due,Math.ceil(n*.6)-chosen.length);
+ take(fresh,n);
+ const rest=[...pool].sort((a,b)=>rested(b)-rested(a)||a.tier-b.tier||byDue(a,b));
+ take(rest,n);
+ // A block of new rules alone gets one supporting word or form as its last task.
+ if(n>=4&&chosen.length===n&&chosen.every(x=>!x.s?.attempts&&x.weight<2)){
+  const extra=fresh.find(x=>x.u===chosen[0].u&&x.weight>=2&&!chosen.includes(x));if(extra)chosen[n-1]=extra;
+ }
+ while(chosen.length<n)chosen.push(pool[chosen.length%pool.length]);
+ return chosen;
+}
 export function planTasks(profile,{chapter=0,context='',now=Date.now(),count=5,unitId}={}){
  const c=ensureCurriculum(profile),time=tm(now),n=Math.max(0,Math.min(15,Number.isFinite(count)?Math.floor(count):5));if(!n)return [];
  const units=allUnits(c).filter(u=>enabled(c,u.id)&&(!unitId||u.id===unitId));if(!units.length)return [];
@@ -244,18 +278,11 @@ export function planTasks(profile,{chapter=0,context='',now=Date.now(),count=5,u
    for(const a of coverageIndex(u).atoms.values()){
      const s=book[a.id],ref=a.refs.slice().sort((x,y)=>(recent.get(u.id+'/'+x.item.id+'/'+x.task.id)??-1)-(recent.get(u.id+'/'+y.item.id+'/'+y.task.id)??-1))[0];
      const weight=ref.item.kind==='grammar'?0:ref.item.kind==='construction'?1:ref.item.kind==='forms'?2:3;
-     pool.push({u,a,s,ref,weight,j:j++,ui:(ui+units.length-rotation%units.length)%units.length,tier:priority(s,time)});
+     pool.push({u,a,s,ref,weight,j:j++,ui,tier:priority(s,time)});
    }
  });
  if(!pool.length)return [];
- pool.sort((a,b)=>a.tier-b.tier||(a.tier===2?0:(a.s?.due||0)-(b.s?.due||0))||a.ui-b.ui||a.weight-b.weight||a.j-b.j);
- const chosen=pool.slice(0,n);
- // Mix one supporting construction/word into a new block, without displacing
- // a due correction or repeatedly selecting a duplicate target.
- if(n>=4&&chosen.length===n&&chosen.every(x=>x.tier===2&&x.weight<2)){
-   const extra=pool.find(x=>x.u===chosen[0].u&&x.weight>=2&&!chosen.includes(x));if(extra)chosen[n-1]=extra;
- }
- while(chosen.length<n)chosen.push(pool[chosen.length%pool.length]);
+ const chosen=chooseBlock(c,pool,n,rotation);
  const results=chosen.map(({u,a,s,ref:{item:i,task:t}})=>{
    const showTitle=titleOf(c,u);return {...t,answers:[...t.answers],skill:idKey(u.id,i.id),unitId:u.id,itemId:i.id,taskId:t.id,coverageId:a.id,
     unitTitle:showTitle,label:t.label||i.label,page:t.page??i.page,reason:reason(s,time),context:t.context||t.id,pt:i.label,ru:t.ru||i.explanation,example:'',translation:''};
