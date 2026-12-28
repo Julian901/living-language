@@ -8,6 +8,7 @@ import {createGameServer} from './server.mjs';
 import {createGeneratorService,engineHealth} from './generator-service.mjs';
 import {chooseGenerator} from './generation-router.mjs';
 import {once} from 'node:events';
+import {spawn} from 'node:child_process';
 const host='127.0.0.1';
 async function listen(server,port){
   server.listen(port,host);
@@ -25,6 +26,7 @@ try {
   void startQwen();
   if(!status) await listen(createGameServer(),4174);
   console.log('Living Language · '+url);
+  if(process.env.LIVING_LANGUAGE_OPEN) spawn('xdg-open',[url],{detached:true,stdio:'ignore'}).on('error',()=>{}).unref();
 } catch(error) {
   console.error(error.message);
   process.exit(1);
