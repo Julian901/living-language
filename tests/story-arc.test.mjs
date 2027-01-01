@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {freshState} from '../src/learning.js';
 import {createNovel,advanceNovel,canContinue,replanNovelPractice} from '../src/novel/story.mjs';
-import {STORY_LENGTHS,arcForTurn,chapterLabel,ensureStoryArc,finalChapter,finishStory,localFinale} from '../src/novel/story-arc.mjs';
+import {STORY_LENGTHS,arcForTurn,chapterLabel,ensureStoryArc,finalChapter,finishStory} from '../src/novel/story-arc.mjs';
 import {handleNovelApi,prepareStoryTurn} from '../novel-api.mjs';
 
-test('All three story lengths reach an unextendable finale at the chosen chapter',()=>{
- for(const total of STORY_LENGTHS){
+test('All story lengths reach an unextendable finale at the chosen chapter',()=>{
+ for(const total of STORY_LENGTHS.filter(n=>n<=20)){
   const profile=freshState();let n=createNovel(profile,{length:total});
   const stage=[];
   for(let i=1;i<total;i++){
@@ -36,14 +36,13 @@ test('An old long save gets two chapters to finish, not a reset or an immediate 
  assert.equal(ensureStoryArc(n,8).total,41);
  assert.equal(n.chapter,38);assert.equal(n.history.length,1);
 });
-test('Final turn does not require active courses and local fallback has distinct consequences',()=>{
+test('Final turn does not require active courses',()=>{
  const p=freshState(),n=createNovel(p);
  n.chapter=8;n.phase='action';n.scene.tasks=[];
  assert.equal(canContinue(n),true);
  const {arc,plannedTasks,context}=prepareStoryTurn({action:'Я остаюсь.',novel:n,profile:p});
  assert.equal(arc.stage,'finale');assert.equal(plannedTasks.length,0);
  assert.equal('learning' in JSON.parse(context),false);
- assert.notDeepEqual(localFinale(n,'Я остаюсь.').beats,localFinale(n,'Я сажусь в поезд.').beats);
  assert.equal(p.curriculum.targetEvidence&&Object.keys(p.curriculum.targetEvidence).length,0);
 });
 test('Server requests a true ending, discards proposed continuation and rejects chapter after the end',async()=>{
@@ -62,4 +61,17 @@ test('Server requests a true ending, discards proposed continuation and rejects 
   const {scene}=await r.json();assert.deepEqual(scene.tasks,[]);assert.deepEqual(scene.choices,[]);assert.deepEqual(scene.memory.openThreads,[]);assert.equal(scene.actionQuestion,undefined);
   r=await post(advanceNovel(n,scene,'Я остаюсь.'));assert.equal(r.status,409);assert.equal(calls,1);
  }finally{await new Promise(r=>server.close(r));}
+});
+
+test('An endless story ends three chapters after the writer says it is ready, or at the cap',()=>{
+ const play=readyAt=>{
+  const profile=freshState();let n=createNovel(profile,{length:21});
+  while(!finalChapter(n)){
+   n.completed=5;n.phase='action';
+   n=advanceNovel(n,{...n.scene,closing:n.chapter+2===readyAt},'Делаю ход.');
+  }
+  return n.chapter+1;
+ };
+ assert.equal(play(12),15);
+ assert.equal(play(0),30);
 });

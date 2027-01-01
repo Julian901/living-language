@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {correction,newRound,passed,currentIndex,resumeRound,submitRound} from '../src/novel/practice-round.mjs';
+import {openQuestion,correction,newRound,passed,currentIndex,resumeRound,submitRound} from '../src/novel/practice-round.mjs';
 import {freshState} from '../src/learning.js';
 import {createNovel,canContinue,advanceNovel} from '../src/novel/story.mjs';
 import {makeCurriculumImportApi} from '../curriculum-import-api.mjs';
@@ -75,4 +75,13 @@ test('Old save retains the previous grade and editable pending answer',async()=>
 test('Correction does not repeat an example already supplied by the grader',()=>{
  const reason='Пропущено отрицание. Нужно «Eles não são de Portugal».';
  assert.equal(correction({grade:{kind:'wrong',reason}},{answers:['Eles não são de Portugal.']}),reason);
+});
+test('An earlier question can be reopened before grading',async()=>{
+ const round=newRound(),opts=config({post:async()=>({results:[]})});
+ await answer(round,'a',opts);await answer(round,'b',opts);
+ assert.equal(openQuestion(round,4),false);
+ assert.ok(openQuestion(round,0));
+ await answer(round,'c',opts);
+ assert.equal(round.rows[0].answer,'c');
+ assert.equal(currentIndex(round),2);
 });

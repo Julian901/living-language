@@ -7,12 +7,13 @@ const stem=word=>word.length<3?word:word.replace(/(?:ей|ой|ею|ою|ем|о
 const keyOf=name=>short(name).toLowerCase().replace(/ё/g,'е').split(/\s+/u).map(stem).join(' ');
 const skip=/^(рассказчик|игрок|капитан|ты|вы|я|матросы|команда)$/iu;
 
-export function addCharacters(cast,list){
+// told: Qwen has described this person; later chapters must not rewrite it.
+export function addCharacters(cast,list,told=false){
  for(const {name,about} of list){
   if(!short(name)||skip.test(short(name)))continue;
   const key=keyOf(name),info=String(about??'').slice(0,160),old=cast.list.find(c=>keyOf(c.name)===key);
-  if(!old)cast.list.push({name:short(name).slice(0,40),about:info});
-  else if(info.length>old.about.length)old.about=info; // the fuller description wins
+  if(!old)cast.list.push({name:short(name).slice(0,40),about:info,told:told&&!!info});
+  else if(!old.told&&info&&(told||!old.about)){old.about=info;old.told=told;}
  }
 }
 
@@ -53,13 +54,19 @@ function paint(cast){
  if(note)add(body,'small',note);
 }
 
+const lines=chapter=>chapter.beats.map(b=>b.speaker+': '+b.text).join('\n');
+// The opening says who people are; one chapter alone shows only what they do right now.
+const context=(first,chapter)=>first===chapter?lines(chapter)
+ :'Начало истории:\n'+lines(first).slice(0,2200)+'\n\nОчередная глава:\n'+lines(chapter).slice(0,3200);
+
 // One chapter per request keeps the local model within its small context.
 export async function syncCast({novel,library,post,current,save}){
  const storyId=novel.storyId??'between-rains';
- if(novel.cast?.storyId!==storyId)novel.cast={storyId,done:[],list:[]};
+ // v2: casts described from single chapters are read again.
+ if(novel.cast?.storyId!==storyId||novel.cast.v!==2)novel.cast={v:2,storyId,done:[],list:[]};
  const cast=novel.cast;
  // Merge duplicates saved by earlier versions.
- const saved=cast.list;cast.list=[];addCharacters(cast,saved);
+ const saved=cast.list;cast.list=[];for(const c of saved)addCharacters(cast,[c],c.told);
  const chapters=[...(library?.find(e=>e.id===storyId)?.chapters??[])];
  if(novel.phase!=='story'&&novel.scene.beats&&!chapters.some(c=>c.id===novel.scene.id))chapters.push(novel.scene);
  for(const chapter of chapters)addCharacters(cast,chapter.beats.filter(b=>b.speaker).map(b=>({name:b.speaker,about:b.speaker.split('·')[1]?.trim()??''})));
@@ -70,9 +77,9 @@ export async function syncCast({novel,library,post,current,save}){
    if(cast.done.includes(chapter.id))continue;
    if(current()?.cast!==cast)break;
    paint(cast);
-   const text=chapter.beats.map(b=>b.speaker+': '+b.text).join('\n');
-   const {characters}=await post('/api/qwen/characters',{known:cast.list.filter(c=>c.about).map(c=>c.name),text});
-   addCharacters(cast,characters);cast.done.push(chapter.id);save();
+   const text=context(chapters[0],chapter);
+   const {characters}=await post('/api/qwen/characters',{known:cast.list.filter(c=>c.told).map(c=>c.name),text});
+   addCharacters(cast,characters,true);cast.done.push(chapter.id);save();
   }
  }catch{removeCast();return;} // no button without a working Qwen
  finally{running=false;}

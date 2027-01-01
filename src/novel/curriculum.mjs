@@ -1,3 +1,4 @@
+import {allowedUnit,focusBlock} from './focus.mjs';
 import {firstLetter} from './practice-copy.mjs';
 // Shared by the offline client and story server. Study evidence belongs to a stable
 // unit/item, never a mutable display name or a provider's invented skill label.
@@ -208,6 +209,7 @@ function findItem(profile,t){
   const i=u?.items.find(i=>i.id===t.itemId),row=i?.tasks.find(q=>q.id===t.taskId);
   return u&&i&&row?{c,u,i,row}:null;
 }
+export const originalPrompt=(profile,task)=>findItem(profile,task)?.row.prompt;
 export function isTaskEnabled(profile,task){const info=findItem(profile,task);return !!info&&enabled(info.c,info.u.id);}
 export function recordUnitAttempt(profile,task,{correct=false,score,grade,hinted=false,ungraded=false,context='',now=Date.now()}={}){
  const found=findItem(profile,task);if(!found||!enabled(found.c,found.u.id)||ungraded)return null;
@@ -237,7 +239,7 @@ export function recordUnitAttempt(profile,task,{correct=false,score,grade,hinted
 const priority=(s,now)=>s?.corrective&&s.due<=now?0:s?.attempts&&s.due<=now?1:!s?.attempts?2:s.corrective?3:4;
 const reason=(s,now)=>!s?.attempts?'Новая тема':s.corrective?'Повтор после ошибки':s.due<=now?'Повторение':'Закрепление';
 // Bump when the selection rules change: stored chapters are then re-planned once.
-export const PLAN_VERSION=2;
+export const PLAN_VERSION=3;
 // A block mixes at most two weak targets, due reviews and at least two new ones.
 // Targets of the previous block rest for a chapter, so one mistake cannot fill every chapter.
 function chooseBlock(c,pool,n,rotation){
@@ -272,7 +274,8 @@ function chooseBlock(c,pool,n,rotation){
 }
 export function planTasks(profile,{chapter=0,context='',now=Date.now(),count=5,unitId}={}){
  const c=ensureCurriculum(profile),time=tm(now),n=Math.max(0,Math.min(15,Number.isFinite(count)?Math.floor(count):5));if(!n)return [];
- const units=allUnits(c).filter(u=>enabled(c,u.id)&&(!unitId||u.id===unitId));if(!units.length)return [];
+ const story=context==='story'&&!unitId;
+  const units=allUnits(c).filter(u=>enabled(c,u.id)&&(!unitId||u.id===unitId)&&(!story||allowedUnit(profile,u.id)));if(!units.length)return [];
  const rotation=Math.max(0,Math.floor(chapter)||0),recent=new Map(c.recent.map((e,index)=>[e.unitId+'/'+e.itemId+'/'+e.taskId,index]));
  const pool=[];units.forEach((u,ui)=>{let j=0;const book=c.targetEvidence[u.id]||{};
    for(const a of coverageIndex(u).atoms.values()){
@@ -282,7 +285,7 @@ export function planTasks(profile,{chapter=0,context='',now=Date.now(),count=5,u
    }
  });
  if(!pool.length)return [];
- const chosen=chooseBlock(c,pool,n,rotation);
+ const chosen=story&&n===5&&focusBlock(c,pool,n,rotation)||chooseBlock(c,pool,n,rotation);
  const results=chosen.map(({u,a,s,ref:{item:i,task:t}})=>{
    const showTitle=titleOf(c,u);return {...t,answers:[...t.answers],skill:idKey(u.id,i.id),unitId:u.id,itemId:i.id,taskId:t.id,coverageId:a.id,
     unitTitle:showTitle,label:t.label||i.label,page:t.page??i.page,reason:reason(s,time),context:t.context||t.id,pt:i.label,ru:t.ru||i.explanation,example:'',translation:''};

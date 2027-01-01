@@ -6,7 +6,6 @@ import {newRound} from '../src/novel/practice-round.mjs';
 import {createNovel,stationTransition,beginWorld,advanceNovel} from '../src/novel/story.mjs';
 import {worlds,preview} from '../src/novel/worlds.mjs';
 import {prepareStoryTurn} from '../novel-api.mjs';
-import {localFinale} from '../src/novel/story-arc.mjs';
 
 test('Departure requires all five correct, survives reload and keeps the prologue separate',()=>{
  const profile=freshState(),n={...createNovel(profile),phase:'practice',completed:5,round:newRound()};
@@ -26,7 +25,6 @@ test('Departure requires all five correct, survives reload and keeps the prologu
  const next=advanceNovel({...start,completed:5},start.scene,'reply');
  assert.equal(next.chapter,1);assert.equal(next.worldId,'reef');
  assert.equal(stationTransition(next,profile),next);
- assert.doesNotMatch(JSON.stringify(localFinale(next,'reply')),/Нокс/);
 });
 test('Existing second station scene can depart or resume, without repeating practice',()=>{
  const profile=freshState(),n=createNovel(profile);

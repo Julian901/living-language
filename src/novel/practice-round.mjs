@@ -22,7 +22,16 @@ export function resumeRound(novel){
  novel.feedback=null;
  return novel.round=round;
 }
+// Before grading any answered question can be reopened; afterwards only the unsolved ones.
+export const reachable=(round,i)=>round.review?round.rows[i].grade?.score!==1:!!round.rows[i].submitted||i===round.rows.findIndex(row=>!row.submitted);
+export function openQuestion(round,i){
+ if(checking(round)||!reachable(round,i))return false;
+ // An erased reply no longer counts as answered.
+ if(!round.review)for(const row of round.rows)if(!row.answer.trim())row.submitted=false;
+ round.at=i;return true;
+}
 export function currentIndex(round){
+ if(round.rows[round.at]&&(!round.review||round.rows[round.at].grade?.score!==1))return round.at;
  return round.rows.findIndex(row=>round.review?row.grade?.score!==1:!row.submitted);
 }
 export function passed(round){
@@ -53,6 +62,7 @@ async function run(round,tasks,{post,settings,connection,record,valid=()=>true})
  row.answer=row.answer.trim();
  if(!row.answer)return;
  const retry=round.review;
+ if(!retry)delete round.at;
  if(!retry&&round.rows.some((r,i)=>i!==index&&!r.submitted)){
   row.submitted=true;return;
  }
@@ -83,6 +93,7 @@ async function run(round,tasks,{post,settings,connection,record,valid=()=>true})
  if(!valid())return;
  for(const [i,grade] of grades){
   const r=round.rows[i];
+  if(grade.score===0||grade.score===1&&!retry&&r.hinted)r.missed=true;
   if(grade.score!==null)record(tasks[i],r.answer,grade,retry||r.hinted);
   r.grade=grade;r.submitted=true;
  }

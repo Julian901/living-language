@@ -1,12 +1,12 @@
-import {worldById,isDeparture,isIntro} from './worlds.mjs';
+import {worldOf,isDeparture,isIntro} from './worlds.mjs';
 import {passed} from './practice-round.mjs';
-import {arcForTurn,ensureStoryArc,finalChapter,storyLength} from './story-arc.mjs';
+import {ENDLESS_LENGTH,arcForTurn,closeArc,ensureStoryArc,finalChapter,newArc} from './story-arc.mjs';
 import {STATION_FACE,STATION_PAW,STATION_DOOR} from './regions.mjs';
 import {validateVisuals,normalizeCue} from './visual-plan.mjs';
 import {planTasks,ensureCurriculum,isTaskEnabled,PLAN_VERSION} from './curriculum.mjs';
 export const ART_STYLE='aurora-painted-v1';
 export {SOUND_IDS} from './sound-catalog.mjs';
-import {SOUND_IDS} from './sound-catalog.mjs';
+import {SOUND_IDS,AMBIENCE_IDS} from './sound-catalog.mjs';
 export const EFFECT_IDS=['thunder','bell','door','pages','steps','train','radio'];
 export const BACKGROUNDS=['station','platform','counter'];
 const line=(speaker,text,sound,anchor)=>({speaker,text,cues:sound?[{sound,anchor}]:[]});
@@ -72,7 +72,7 @@ export function validateScene(v,profile,{plannedTasks,visualOnly=false,finale=fa
   const extras=Array.isArray(v.tasks)?v.tasks:[];
   tasks=plannedTasks.map(t=>{const ext=extras.find(x=>x&&x.unitId===t.unitId&&x.itemId===t.itemId&&x.taskId===t.taskId);
    const situation=ext&&str(ext.situation,180)?ext.situation:'';
-   return {...t,...(situation?{prompt:situation+' '+t.prompt}:{}),...tagFor(ext)};});
+   return {...t,...(situation?{situation}:{}),...tagFor(ext)};});
  }else{
   const hasTargets=planTasks(profile,{count:1}).length>0;
   if(!Array.isArray(v.tasks)||v.tasks.length!==(hasTargets?5:0))throw Error('В сцене должно быть пять ответов по выбранному материалу.');
@@ -82,7 +82,7 @@ export function validateScene(v,profile,{plannedTasks,visualOnly=false,finale=fa
  if(!finale&&(!Array.isArray(v.choices)||v.choices.length>3||v.choices.some(x=>!str(x,250))))throw Error('Неверные варианты действия');
  const visuals=validateVisuals(v.visuals);if(visuals?.variants.some(x=>x.beat>=beats.length))throw Error('Кадр ссылается на отсутствующую реплику');
  const memory=v.memory&&typeof v.memory==='object'?{summary:String(v.memory.summary??'').slice(0,3000),facts:(Array.isArray(v.memory.facts)?v.memory.facts:[]).filter(x=>typeof x==='string').slice(0,32).map(x=>x.slice(0,240)),openThreads:(Array.isArray(v.memory.openThreads)?v.memory.openThreads:[]).filter(x=>typeof x==='string').slice(0,16).map(x=>x.slice(0,240))}:undefined;
- return {curriculumRevision:c.revision,...(plannedTasks?{planVersion:PLAN_VERSION}:{}),...(typeof v.storyId==='string'&&/^[a-z0-9-]{1,60}$/.test(v.storyId)?{storyId:v.storyId,storyTitle:String(v.storyTitle??v.title).slice(0,120)}:{}),...(memory?{memory}:{}),...(visuals?{visuals}:{}),id:v.id,title:v.title,...(!finale&&str(v.actionQuestion,600)?{actionQuestion:v.actionQuestion}:{}),background:v.background,weather:v.weather,mood:str(v.mood,120)?v.mood:'Станция Аврора',beats,tasks,choices:finale?[]:[...v.choices],source:'ai'};
+ return {curriculumRevision:c.revision,...(plannedTasks?{planVersion:PLAN_VERSION}:{}),...(typeof v.storyId==='string'&&/^[a-z0-9-]{1,60}$/.test(v.storyId)?{storyId:v.storyId,storyTitle:String(v.storyTitle??v.title).slice(0,120)}:{}),...(memory?{memory}:{}),...(visuals?{visuals}:{}),id:v.id,title:v.title,...(!finale&&str(v.actionQuestion,600)?{actionQuestion:v.actionQuestion}:{}),background:v.background,weather:v.weather,...(AMBIENCE_IDS.includes(v.ambience)?{ambience:v.ambience}:{}),mood:str(v.mood,120)?v.mood:'Станция Аврора',beats,tasks,choices:finale?[]:[...v.choices],source:'ai'};
 }
 // Replace stale future exercises in place without granting or deleting evidence.
 // Already-submitted answers stay part of the chapter history, not a new target.
@@ -119,16 +119,16 @@ export function canContinue(novel){
 export function advanceNovel(novel,scene,action,flags){
  if(!canContinue(novel))throw Error(finalChapter(novel)?'История уже дошла до финала.':'Сначала закончи тренировочные ответы.');
  const arc=ensureStoryArc(novel),isFinale=arcForTurn(novel).stage==='finale';
- const {actionQuestion,...rest}=scene;
+ const {actionQuestion,closing,...rest}=scene;
  const nextScene=isFinale?{...rest,id:'ll-finale-'+arc.total,tasks:[],choices:[]}:scene;
  const storyId=novel.storyId??scene.storyId??'between-rains';
- return {...novel,arc,chapter:novel.chapter+1,storyId,scene:{...nextScene,storyId,storyTitle:novel.scene.storyTitle??scene.storyTitle},storyMemory:scene.memory??novel.storyMemory,previousVisualJobId:novel.visualJobId,visualJobId:null,
+ return {...novel,arc:closeArc(arc,novel.chapter+2,closing),chapter:novel.chapter+1,storyId,scene:{...nextScene,storyId,storyTitle:novel.scene.storyTitle??scene.storyTitle},storyMemory:scene.memory??novel.storyMemory,previousVisualJobId:novel.visualJobId,visualJobId:null,
   atmosphere:scene.weather,beat:0,phase:'story',completed:0,round:null,practiceReplies:[],selectedReply:null,draft:'',attempted:false,hinted:false,feedback:null,flags:flags??novel.flags,history:[...(novel.history??[]),{title:novel.scene.title,action,source:scene.source,at:Date.now()}].slice(-30)};
 }
 export function createNovel(profile,{length=profile.settings?.storyLength,storyId,storyTitle}={}){
  const scene=opening(profile);
  if(storyId)Object.assign(scene,{storyId,storyTitle});
- return {version:1,chapter:0,arc:{version:1,total:storyLength(length)},...(storyId?{storyId}:{}),scene,atmosphere:'rain',phase:'story',beat:0,completed:0,attempted:false,hinted:false,feedback:null,flags:{},history:[]};
+ return {version:1,chapter:0,arc:newArc(length),...(storyId?{storyId}:{}),scene,atmosphere:'rain',phase:'story',beat:0,completed:0,attempted:false,hinted:false,feedback:null,flags:{},history:[]};
 }
 
 // Completed practice becomes the player's set of in-world replies.
@@ -178,21 +178,26 @@ export function storyChoices(novel){
 // The station is a prologue. Older saves may already be reading its extra scene.
 export function stationTransition(n,profile){
  if(n.worldId||n.stayAtStation)return n;
+ // A repeated prologue saved by earlier versions goes straight to the world tiles.
+ if(isIntro(n)&&!n.replay&&n.storyId?.startsWith('between-rains-')&&['story','table','practice'].includes(n.phase)){
+  const {storyId,storyTitle,...scene}=n.scene,{storyId:repeated,...base}=n;
+  return {...base,scene,phase:'worlds',replay:true,completed:5,round:null,beat:scene.beats.length-1};
+ }
  if(isIntro(n)&&['practice','action'].includes(n.phase)&&canContinue(n)){
   return {...n,phase:'farewell'};
  }
  if(n.chapter===1&&n.phase==='story'&&n.scene.visuals?.canonical==='station-nox-v1'&&n.history?.[0]?.title==='Станция между дождями'){
   profile.stationBackup=n;
-  return {...createNovel(profile,{length:n.arc?.total}),phase:'farewell',beat:4,completed:5,fromLegacy:true,startedAt:n.startedAt};
+  return {...createNovel(profile,{length:n.arc?.open?ENDLESS_LENGTH:n.arc?.total}),phase:'farewell',beat:4,completed:5,fromLegacy:true,startedAt:n.startedAt};
  }
  return n;
 }
 
 export function beginWorld(n,scene,worldId,storyId){
- const world=worldById(worldId);
+ const world=worldOf(n,worldId);
  if(!world||n.phase!=='worlds'||!isIntro(n)||!canContinue(n))throw Error('Сначала заверши тренировку на вокзале и выбери мир.');
  const next=advanceNovel(n,scene,world.name);
- const {fromLegacy,selectedWorld,...base}=next;
+ const {fromLegacy,selectedWorld,replay,...base}=next;
  return {...base,chapter:0,storyId,worldId,history:[],flags:{},previousVisualJobId:null,
-  storyMemory:scene.memory,scene:{...scene,storyId,storyTitle:world.name}};
+  storyMemory:scene.memory,scene:{...scene,storyId,storyTitle:world.id==='custom'&&scene.title?scene.title:world.name}};
 }

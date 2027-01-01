@@ -273,7 +273,7 @@ export function mountCurriculum(parent,{profile,persist,refreshPlan,post,connect
   const row=$e('div',f,undefined,'ll-actions');
   const check=$e('button',row,round.review?'Проверить':i===4?'Проверить ответы':'Далее','ll-button ll-add');check.type='submit';
   if(round.notice)$e('p',f,round.notice,'ll-muted');
-  const status=$e('p',f,round.review?correction(entry,task):'Проверим ответы после пятого задания.','ll-muted');
+  const status=$e('p',f,round.review?correction(entry,task):'','ll-muted');
   status.setAttribute('role','status');
   const hint=action(row,'Подсказка',()=>{entry.hinted=true;setStatus(status,task.hint||firstLetter(task.answers[0]));});
   function lock(){check.disabled=hint.disabled=input.disabled=true;setStatus(status,'Проверяю…');}

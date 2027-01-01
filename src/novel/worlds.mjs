@@ -14,6 +14,14 @@ export const worlds=[
 ].map(([id,name,genre,hook,art])=>({id,name,genre,hook,art}));
 
 export const worldById=id=>worlds.find(w=>w.id===id);
+// The player's own setting lives in the save (novel.setting), not in the list above.
+export const CUSTOM_ID='custom',SETTING_MIN=10,SETTING_MAX=1000;
+export function worldOf(novel,id=novel?.worldId){
+ if(id!==CUSTOM_ID)return worldById(id);
+ const hook=String(novel?.setting??'').trim().slice(0,SETTING_MAX);
+ if(hook.length<SETTING_MIN)return undefined;
+ return {id,name:'Своя история',genre:'Свой сеттинг',hook,art:'atmospheric storybook scene matching the player setting'};
+}
 export const isIntro=n=>!n.worldId&&n.chapter===0&&/^arrival(?:-live-v\d+)?$/.test(n.scene.id);
 export const isDeparture=n=>['farewell','worlds'].includes(n.phase);
-export const preview=w=>'/novel/worlds/'+w.id+'.webp';
+export const preview=w=>w.id===CUSTOM_ID?'/novel/station-storm.png':'/novel/worlds/'+w.id+'.webp';
