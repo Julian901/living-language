@@ -239,7 +239,7 @@ export function recordUnitAttempt(profile,task,{correct=false,score,grade,hinted
 const priority=(s,now)=>s?.corrective&&s.due<=now?0:s?.attempts&&s.due<=now?1:!s?.attempts?2:s.corrective?3:4;
 const reason=(s,now)=>!s?.attempts?'Новая тема':s.corrective?'Повтор после ошибки':s.due<=now?'Повторение':'Закрепление';
 // Bump when the selection rules change: stored chapters are then re-planned once.
-export const PLAN_VERSION=4;
+export const PLAN_VERSION=5;
 // A block mixes at most two weak targets, due reviews and at least two new ones.
 // Targets of the previous block rest for a chapter, so one mistake cannot fill every chapter.
 function chooseBlock(c,pool,n,rotation){

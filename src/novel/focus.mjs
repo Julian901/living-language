@@ -8,6 +8,7 @@ export const ORDER=['identidade','propriedade','tempo','presente','alternancia',
 const PAST_ORDER=['ser-ir','estar-ter','resposta','terminacoes','ortografia','cronologia','irregulares','poder','air','reflexivo','posicao','reciproco'];
 // The past is offered once this many present topics are learned; a refusal waits some chapters.
 export const PAST_TRIGGER=8,PAST_RETRY=5;
+const PASS=4;
 const PAST_UNITS=new Set(['u12','u13','u14','u15']);
 export const pastOpen=profile=>profile?.settings?.pastTense===true;
 export const allowedUnit=(profile,id)=>pastOpen(profile)||!PAST_UNITS.has(id);
@@ -52,6 +53,12 @@ export const conjugations=tasks=>[
 // Returns five pool entries on a single topic, or null when every topic is done.
 export function focusBlock(c,pool,n,rotation){
  const state=focusState(c);
+ // Enough right answers pass a topic for good, whether or not they came at the first try.
+ for(const id of ORDER)if(!state.done.includes(id)&&c.recent.filter(e=>e.itemId===id&&e.correct).length>=PASS){
+  state.done.push(id);if(state.id===id){state.id=null;state.chapters=0;}
+ }
+ // Verbs of passed topics are not drilled again.
+ const passed=new Set(verbsOf(BUILTIN_UNITS.flatMap(u=>u.items).filter(i=>state.done.includes(i.id)).flatMap(i=>i.tasks.map(t=>t.answers[0]))).map(v=>v.verb));
  const own=id=>pool.filter(x=>x.ref.item.id===id);
  // A right answer after a mistake earns no mastery, yet the same question must not return at once.
  const last=new Map(c.recent.map(e=>[e.unitId+'/'+e.coverageId,e.correct]));
@@ -64,7 +71,7 @@ export function focusBlock(c,pool,n,rotation){
  const chosen=[],seen=new Set();
  const take=(list,max)=>{for(const x of list){if(max<=0||chosen.length>=n)break;const key=x.u.id+'/'+x.ref.item.id+'/'+x.ref.task.id;if(!seen.has(key)){seen.add(key);chosen.push(x);max--;}}};
  const topic=own(id),verbs=new Set(verbsOf(topic.map(x=>x.ref.task.answers[0]),past?PAST:PRESENT).map(v=>v.verb));
- const forms=turn(pool.filter(x=>x.u===topic[0].u&&x.ref.item.kind==='forms'&&verbs.has(x.ref.task.context.replace(/-\d+$/,''))));
+ const forms=turn(pool.filter(x=>x.u===topic[0].u&&x.ref.item.kind==='forms'&&verbs.has(x.ref.task.context.replace(/-\d+$/,''))&&!passed.has(x.ref.task.context.replace(/-\d+$/,''))));
  // Most of the chapter stays on the current topic, the rest opens the next one.
  // A topic met for the first time stays on its own.
  const next=topic.some(x=>x.s?.attempts)&&order.slice(order.indexOf(id)+1).find(other=>!state.done.includes(other)&&own(other).some(open));
