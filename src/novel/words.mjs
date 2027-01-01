@@ -174,7 +174,31 @@ export function missedWords(answer,answers){
   return GLOSSARY.filter(w=>w.forms.some(f=>phrase(list,f))&&!w.forms.some(f=>phrase(have,bare(f)))).map(w=>w.pt);});
  return gaps.sort((a,b)=>a.length-b.length)[0]??[];
 }
+// Words outside the dictionary, met in the player's own story replies, live in the save.
+function register(pt,{ru,forms=[],sentences}){
+ if(wordInfo(pt))return;
+ const head=pt.replace(/^(o|a|os|as) /,'');GLOSSARY.push({pt,ru,head,forms:[head,...forms]});SENTENCES[pt]=sentences;
+}
+export function addWords(profile,list,{now=Date.now()}={}){
+ const study=wordStudy(profile),added=[];
+ for(const item of Array.isArray(list)?list.slice(0,8):[]){
+  const clean=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+  let pt=clean(item?.pt,40).toLocaleLowerCase('pt-BR');const ru=clean(item?.ru,80);
+  if(!/^\p{L}[\p{L} -]+$/u.test(pt)||!/\p{Script=Cyrillic}/u.test(ru))continue;
+  const head=pt.replace(/^(o|a|os|as) /,''),known=GLOSSARY.find(w=>w.head===head);
+  if(known)pt=known.pt;
+  else{
+   const sentences=(Array.isArray(item.sentences)?item.sentences:[]).map(x=>({sentence:clean(x?.pt,160),ru:clean(x?.ru,160)})).filter(x=>x.ru&&marked(x.sentence).length===3).slice(0,4);
+   if(sentences.length<2)continue;
+   const forms=(Array.isArray(item.forms)?item.forms:[]).map(f=>clean(f,40).toLocaleLowerCase('pt-BR')).filter(Boolean).slice(0,8);
+   register(pt,study.custom[pt]={ru,forms,sentences});
+  }
+  const w=study.words[pt]??={misses:0,level:0,due:0};w.misses++;w.level=0;w.due=now;added.push(pt);
+ }
+ return added;
+}
 export function wordStudy(profile){const study=profile.wordStudy??={version:1,words:{},session:null};
+ study.custom??={};for(const [pt,entry] of Object.entries(study.custom))register(pt,entry);
  // A session saved in the earlier format is planned again.
  if(study.session&&study.session.format!==2)study.session=null;
  return study;}

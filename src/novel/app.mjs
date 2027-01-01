@@ -18,7 +18,7 @@ import {curtain,BETWEEN_LINES} from './between.mjs';
 import {topicStudy,noteTopicMiss,backfillTopics,startTopic,topicStep,advanceTopic} from './topics.mjs';
 import {promptParts,splitSituation} from './prompt-parts.mjs';
 import {tenseLabel} from './tense.mjs';
-import {MIN_DUE,wordStudy,noteMisses,backfill,dueWords,startSession,exercise,isRight,advanceSession,marked,learnedToday,DAILY_LIMIT} from './words.mjs';
+import {MIN_DUE,addWords,wordStudy,noteMisses,backfill,dueWords,startSession,exercise,isRight,advanceSession,marked,learnedToday,DAILY_LIMIT} from './words.mjs';
 import {createNovel,advanceNovel,cueCrossings,ART_STYLE,SOUND_IDS,practicedChoices,resolveStoryAction,storyQuestion,storyChoices,replanNovelPractice} from './story.mjs';
 import {SoundBank,MUSIC} from './audio.mjs';import {trackFor} from './music.mjs';import {keepChapter,replayNovel,hasReplays,forgetReplays} from './replay.mjs';import {Weather} from './weather.mjs';
 const $=id=>document.getElementById(id),qa=new URLSearchParams(location.search).has('qa'),key=qa?'living-language-novel-qa-'+(new URLSearchParams(location.search).get('qa')||'1'):'living-language-v1';
@@ -466,7 +466,7 @@ function action(box){
    return;
   }
   busy=true;submit.disabled=true;submit.textContent=closing?'Готовим эпилог…':'История продолжается…';
-  try{const result=await post('/api/novel/continue',{action:value,novel,profile,provider,model});acceptScene(result.scene,value,result.flags);}
+  try{const result=await post('/api/novel/continue',{action:value,novel,profile,provider,model});const added=addWords(profile,result.words);acceptScene(result.scene,value,result.flags);if(added.length)toast('В список слов: '+added.join(', '));}
   catch(err){error.textContent=err.message+' Твой выбор сохранён. Проверь подключение модели в настройках и повтори.';error.hidden=false;submit.disabled=false;submit.textContent=closing?'Повторить генерацию финала':'Повторить продолжение';submit.append(shortcut);}
   finally{busy=false;}
  };
