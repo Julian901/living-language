@@ -1,4 +1,7 @@
 import {SOUND_PROMPT} from './src/novel/sound-catalog.mjs';
+import {MOODS,THEMES} from './src/novel/music.mjs';
+export const MUSIC_PROMPT=`Музыка. Поле music сцены — основное настроение: ${MOODS.join(', ')}. Спокойные главы держи на calm и не меняй настроение без причины. Если внутри сцены происходит перелом (опасность, удар, признание, потеря), добавь music с новым настроением той реплике, где он начинается. epic — только для мурашек: великое появление, подъём из последних сил, решающий бой, развязка; не больше одного раза за несколько глав и не в начале истории. Для своего сеттинга добавь поле theme, одно на всю историю: ${THEMES.join(', ')} (knight — рыцари, лес, караваны; modern — современный город; gothic — мистика и холод).`;
+export const DRAMA_PROMPT=`Драматизм обязателен. Это сильная драма, а не уютная прогулка. У героев есть то, что они любят и могут потерять, тайная боль и невыполненное обещание; называй это конкретными вещами, жестами и именами, а не словами о чувствах. Закладывай детали заранее и возвращай их так, чтобы они били в сердце. В каждой главе цена выбора растёт. Раз в несколько глав делай поворот, который переворачивает понимание прошлого и подготовлен прежними событиями: предательство из любви, жертва, о которой герой не знал, правда, сказанная слишком поздно. Развязка должна разрывать душу: настоящая потеря или прощание, и рядом то, ради чего это стоило пережить. Не смягчай удар шуткой или спасением без цены. Короткие фразы, паузы, одна точная деталь вместо объяснений. Без натуралистичной жестокости. Если игрок просит лёгкий тон, уважай это.`;
 import {pastOpen} from './src/novel/focus.mjs';
 import {worldOf,isIntro} from './src/novel/worlds.mjs';
 import {STORY_TEXT} from './writing-rules.mjs';
@@ -56,7 +59,7 @@ export async function handleNovelApi(req,res,url,{generate}={}){const send=(valu
    if(novel?.scene&&finalChapter(novel)){send({error:'История уже завершилась. Начни новое прохождение.'},409);return true;}
    if(typeof action!=='string'||!action.trim()||action.length>1800||!novel?.scene||!canContinue(novel)||!['claude','chatgpt'].includes(provider)||typeof model!=='string'||!model.trim()||model.length>120)throw Error('Нужны пять реплик, действие и подключение Claude');
    const {learner,arc,plannedTasks,context}=prepareStoryTurn({action,novel,profile});
-   const finale=arc.stage==='finale',instructions=finale?FINALE_INSTRUCTIONS:NOVEL_INSTRUCTIONS+'\n'+ARC_INSTRUCTIONS+(arc.open&&!arc.closing?'\n'+OPEN_ARC_INSTRUCTIONS:'');
+   const finale=arc.stage==='finale',instructions=finale?FINALE_INSTRUCTIONS+'\n'+DRAMA_PROMPT+'\n'+MUSIC_PROMPT:NOVEL_INSTRUCTIONS+'\n'+DRAMA_PROMPT+'\n'+MUSIC_PROMPT+'\n'+ARC_INSTRUCTIONS+(arc.open&&!arc.closing?'\n'+OPEN_ARC_INSTRUCTIONS:'');
    const raw=await (generate??(provider==='claude'?claudeText:planText))(model,instructions,context);
    const draft=JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g,''));if(draft?.visuals&&typeof draft.visuals==='object')draft.visuals.policy=2;
    const world=worldOf(novel);

@@ -7,6 +7,7 @@ import {planTasks,ensureCurriculum,isTaskEnabled,PLAN_VERSION} from './curriculu
 export const ART_STYLE='aurora-painted-v1';
 export {SOUND_IDS} from './sound-catalog.mjs';
 import {SOUND_IDS,AMBIENCE_IDS} from './sound-catalog.mjs';
+import {MOODS,THEMES} from './music.mjs';
 export const EFFECT_IDS=['thunder','bell','door','pages','steps','train','radio'];
 export const BACKGROUNDS=['station','platform','counter'];
 const line=(speaker,text,sound,anchor)=>({speaker,text,cues:sound?[{sound,anchor}]:[]});
@@ -61,7 +62,7 @@ const str=(v,max)=>typeof v==='string'&&v.trim()&&v.length<=max;
 export function validateScene(v,profile,{plannedTasks,visualOnly=false,finale=false}={}){
  if(!v||!str(v.id,80)||!str(v.title,120)||!BACKGROUNDS.includes(v.background)||!['rain','drizzle','clear','sun','fog','snow','wind','moonlight'].includes(v.weather))throw Error('Неверная сцена или неизвестный визуальный ресурс');
  if(!Array.isArray(v.beats)||v.beats.length<(finale?2:1)||v.beats.length>(finale?5:8))throw Error(finale?'В эпилоге должно быть 2–5 реплик.':'Нужно 1–8 реплик');
- const beats=v.beats.map(b=>{if(!str(b.speaker,80)||!str(b.text,1800)||!Array.isArray(b.cues??[]))throw Error('Неверная реплика');const cues=(b.cues??[]).map(c=>{if(c.sound&&!SOUND_IDS.includes(c.sound)||!c.sound&&!c.effect)throw Error('Неизвестный звук или эффект');return normalizeCue(c,b.text);});if(cues.length>4)throw Error('Слишком много эффектов');return {speaker:b.speaker,text:b.text,cues};});
+ const beats=v.beats.map(b=>{if(!str(b.speaker,80)||!str(b.text,1800)||!Array.isArray(b.cues??[]))throw Error('Неверная реплика');const cues=(b.cues??[]).map(c=>{if(c.sound&&!SOUND_IDS.includes(c.sound)||!c.sound&&!c.effect)throw Error('Неизвестный звук или эффект');return normalizeCue(c,b.text);});if(cues.length>4)throw Error('Слишком много эффектов');return {speaker:b.speaker,text:b.text,cues,...(MOODS.includes(b.music)?{music:b.music}:{})};});
  const c=ensureCurriculum(profile), tagFor=t=>t?.storyReply===false?{storyReply:false}:t?.storyReply&&str(t.storyReply.question,600)&&str(t.storyReply.translation,300)?{storyReply:{question:t.storyReply.question,translation:t.storyReply.translation}}:{};
  let tasks;
  if(visualOnly||finale)tasks=[];
@@ -82,12 +83,12 @@ export function validateScene(v,profile,{plannedTasks,visualOnly=false,finale=fa
  if(!finale&&(!Array.isArray(v.choices)||v.choices.length>3||v.choices.some(x=>!str(x,250))))throw Error('Неверные варианты действия');
  const visuals=validateVisuals(v.visuals);if(visuals?.variants.some(x=>x.beat>=beats.length))throw Error('Кадр ссылается на отсутствующую реплику');
  const memory=v.memory&&typeof v.memory==='object'?{summary:String(v.memory.summary??'').slice(0,3000),facts:(Array.isArray(v.memory.facts)?v.memory.facts:[]).filter(x=>typeof x==='string').slice(0,32).map(x=>x.slice(0,240)),openThreads:(Array.isArray(v.memory.openThreads)?v.memory.openThreads:[]).filter(x=>typeof x==='string').slice(0,16).map(x=>x.slice(0,240))}:undefined;
- return {curriculumRevision:c.revision,...(plannedTasks?{planVersion:PLAN_VERSION}:{}),...(typeof v.storyId==='string'&&/^[a-z0-9-]{1,60}$/.test(v.storyId)?{storyId:v.storyId,storyTitle:String(v.storyTitle??v.title).slice(0,120)}:{}),...(memory?{memory}:{}),...(visuals?{visuals}:{}),id:v.id,title:v.title,...(!finale&&str(v.actionQuestion,600)?{actionQuestion:v.actionQuestion}:{}),background:v.background,weather:v.weather,...(AMBIENCE_IDS.includes(v.ambience)?{ambience:v.ambience}:{}),mood:str(v.mood,120)?v.mood:'Станция Аврора',beats,tasks,choices:finale?[]:[...v.choices],source:'ai'};
+ return {curriculumRevision:c.revision,...(plannedTasks?{planVersion:PLAN_VERSION}:{}),...(typeof v.storyId==='string'&&/^[a-z0-9-]{1,60}$/.test(v.storyId)?{storyId:v.storyId,storyTitle:String(v.storyTitle??v.title).slice(0,120)}:{}),...(memory?{memory}:{}),...(visuals?{visuals}:{}),id:v.id,title:v.title,...(!finale&&str(v.actionQuestion,600)?{actionQuestion:v.actionQuestion}:{}),background:v.background,weather:v.weather,...(MOODS.includes(v.music)?{music:v.music}:{}),...(THEMES.includes(v.theme)?{theme:v.theme}:{}),...(AMBIENCE_IDS.includes(v.ambience)?{ambience:v.ambience}:{}),mood:str(v.mood,120)?v.mood:'Станция Аврора',beats,tasks,choices:finale?[]:[...v.choices],source:'ai'};
 }
 // Replace stale future exercises in place without granting or deleting evidence.
 // Already-submitted answers stay part of the chapter history, not a new target.
 export function replanNovelPractice(novel,profile){
- if(!novel?.scene||isDeparture(novel)||finalChapter(novel)||novel.phase==='ended')return false;
+ if(!novel?.scene||novel.replayOf||isDeparture(novel)||finalChapter(novel)||novel.phase==='ended')return false;
  const c=ensureCurriculum(profile),scene=novel.scene,old=Array.isArray(scene.tasks)?scene.tasks:[],finished=Math.min(5,Math.max(0,Math.floor(novel.completed||0)));
  const current=scene.curriculumRevision===c.revision&&scene.planVersion===PLAN_VERSION;
  if(current&&old.length>0&&old.slice(novel.round?0:finished).every(t=>isTaskEnabled(profile,t)))return false;
@@ -177,7 +178,7 @@ export function storyChoices(novel){
 
 // The station is a prologue. Older saves may already be reading its extra scene.
 export function stationTransition(n,profile){
- if(n.worldId||n.stayAtStation)return n;
+ if(n.worldId||n.stayAtStation||n.replayOf)return n;
  // A repeated prologue saved by earlier versions goes straight to the world tiles.
  if(isIntro(n)&&!n.replay&&n.storyId?.startsWith('between-rains-')&&['story','table','practice'].includes(n.phase)){
   const {storyId,storyTitle,...scene}=n.scene,{storyId:repeated,...base}=n;
@@ -198,6 +199,6 @@ export function beginWorld(n,scene,worldId,storyId){
  if(!world||n.phase!=='worlds'||!isIntro(n)||!canContinue(n))throw Error('Сначала заверши тренировку на вокзале и выбери мир.');
  const next=advanceNovel(n,scene,world.name);
  const {fromLegacy,selectedWorld,replay,...base}=next;
- return {...base,chapter:0,storyId,worldId,history:[],flags:{},previousVisualJobId:null,
+ return {...base,chapter:0,storyId,worldId,musicTheme:scene.theme,history:[],flags:{},previousVisualJobId:null,
   storyMemory:scene.memory,scene:{...scene,storyId,storyTitle:world.id==='custom'&&scene.title?scene.title:world.name}};
 }

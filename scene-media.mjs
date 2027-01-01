@@ -1,6 +1,6 @@
 import {routedFrame} from './generation-router.mjs';
 import {createHash} from 'node:crypto';
-import {readFile,writeFile,rename,mkdir,access} from 'node:fs/promises';
+import {readFile,writeFile,rename,mkdir,access,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve,join} from 'node:path';
 import {planScene} from './src/novel/visual-plan.mjs';
@@ -49,6 +49,8 @@ export class SceneMediaQueue{
  }
  async get(id){if(!/^[a-f0-9]{32}$/.test(id))return null;if(this.jobs.has(id))return this.jobs.get(id);try{const job=JSON.parse(await readFile(join(this.directory,id,'manifest.json'),'utf8'));return job.id===id?job:null;}catch{return null;}}
  async retry(id){const job=await this.get(id);if(!job)throw Error('Локация не найдена');if(this.jobs.has(id)&&['queued','generating'].includes(job.state))return job;job.cancelRequested=false;job.state='queued';for(const f of Object.values(job.frames))if(f.status!=='ready'){f.status='queued';delete f.error;}this.jobs.set(id,job);await this.save(job);this.tail=this.tail.then(()=>this.run(job),()=>this.run(job));return job;}
+ // Frees the pictures of forgotten stories; jobs still being drawn are left alone.
+ async purge(ids,keep=[]){let removed=0;for(const id of ids){if(!/^[a-f0-9]{32}$/.test(id)||keep.includes(id)||['queued','generating'].includes(this.jobs.get(id)?.state))continue;this.jobs.delete(id);await rm(join(this.directory,id),{recursive:true,force:true});removed++;}return removed;}
  async cancel(id){const j=this.jobs.get(id);if(j&&['queued','generating'].includes(j.state)){j.cancelRequested=true;await this.save(j);}return j;}
 }
 export const sceneMedia=new SceneMediaQueue({generate:routedFrame});
@@ -58,6 +60,7 @@ export async function handleVisualApi(req,res,url){
  const send=(v,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(v));};
  try{
   if(url.pathname==='/api/visuals/prepare'&&req.method==='POST'){const input=await body(req);const scene=validateScene(input.scene,freshState(),{visualOnly:true});send(await sceneMedia.prepare(scene,input.previousJobId),202);return true;}
+  if(url.pathname==='/api/visuals/purge'&&req.method==='POST'){const input=await body(req);send({removed:await sceneMedia.purge(Array.isArray(input.ids)?input.ids.slice(0,2000):[],Array.isArray(input.keep)?input.keep:[])});return true;}
   let match=url.pathname.match(/^\/api\/visuals\/jobs\/([a-f0-9]{32})(?:\/(retry|cancel))?$/);
   if(match){const [,id,action]=match;let job;if(req.method==='GET'&&!action)job=await sceneMedia.get(id);else if(req.method==='POST'&&action){await body(req);job=action==='retry'?await sceneMedia.retry(id):await sceneMedia.cancel(id);}else{send({error:'Метод недоступен'},405);return true;}send(job??{error:'Локация не найдена'},job?200:404);return true;}
   match=url.pathname.match(/^\/api\/visuals\/assets\/([a-f0-9]{32})\/([a-z][a-z0-9-]{0,39})\.png$/);

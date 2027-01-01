@@ -1391,3 +1391,9 @@ h1 {
 .ll-length-start {flex:none;max-height:0;opacity:0;overflow:hidden;visibility:hidden;padding:0 10px;transition:max-height .35s ease,opacity .35s ease,margin .35s ease,visibility .35s}
 .ll-length-start.shown {max-height:90px;opacity:1;visibility:visible;margin-top:12px}
 @media(prefers-reduced-motion:reduce){.ll-length output.bump{animation:none}.ll-length-start,.ll-length input[type=range]::-webkit-slider-thumb{transition:none}}
+
+.sound-control{position:relative;display:inline-flex}
+.volume-pop{position:absolute;top:100%;left:50%;transform:translateX(-50%);padding-top:8px;z-index:20;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}
+.sound-control:hover .volume-pop,.sound-control:focus-within .volume-pop{opacity:1;visibility:visible}
+.volume-pop input{appearance:auto;accent-color:var(--gold);width:130px;height:34px;padding:0 10px;background:#102033;border-radius:8px}
+#modal .replay-button{margin-left:10px;padding:0 10px;min-height:32px;font-size:18px;color:var(--gold);vertical-align:middle}

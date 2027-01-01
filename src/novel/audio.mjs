@@ -1,11 +1,12 @@
 import {SOUND_GAIN,SOUND_IDS,SURFACE_SOUNDS} from './sound-catalog.mjs';
 // Background music sits well under the effects and rests for a moment between repeats.
+// Local tracks are all normalized to -22 LUFS; `gain` evens out the one that is streamed.
 export const MUSIC={
  // Streamed by link on purpose: the track is copyrighted and must not be committed to the repository.
- between:'https://vgmtreasurechest.com/soundtracks/spore-2008/qdvqspwn/01.%20Main%20Menu.mp3',
- rains:'/music/between-rains.mp3',
+ between:{url:'https://vgmtreasurechest.com/soundtracks/spore-2008/qdvqspwn/01.%20Main%20Menu.mp3',gain:.81},
+ rains:'between-rains',
 };
-const MUSIC_LEVEL=.3,MUSIC_PAUSE=4000;
+const MUSIC_LEVEL=.34,MUSIC_PAUSE=4000,FADE_STEPS=24,FADE_STEP=100;
 export class SoundBank{
  constructor(){this.context=null;this.buffers=new Map();this.loops=new Map();this.volume=.45;this.muted=false;this.events=[];this.epoch=0;}
  beginBeat(){this.epoch++;}
@@ -16,10 +17,20 @@ export class SoundBank{
  stop(id){const item=this.loops.get(id);if(item){item.level.gain.setTargetAtTime(0,this.context.currentTime,.3);setTimeout(()=>{try{item.source.stop();}catch{}},1200);this.loops.delete(id);}}
  weather(value){if(!['rain','drizzle'].includes(value))this.stop('rain');else if(this.loops.has('rain'))this.loops.get('rain').level.gain.setTargetAtTime(value==='drizzle'?.10:.22,this.context.currentTime,.5);else this.play('rain',{loop:true,gain:value==='drizzle'?.10:.22});}
  ambience(id){if(this.bed===id)return;if(this.bed)this.stop(this.bed);this.bed=id;if(id)this.play(id,{loop:true});}
- music(url){if(this.track===url)return;this.track=url;const old=this.player;this.player=null;clearTimeout(this.rest);old?.pause();if(!url)return;const player=this.player=new Audio(url);player.volume=this.musicVolume();player.onended=()=>{this.rest=setTimeout(()=>{if(this.player===player)void player.play().catch(()=>{});},MUSIC_PAUSE);};void player.play().catch(()=>{});}
- musicVolume(){return this.muted?0:this.volume*MUSIC_LEVEL;}
- hidden(value){if(!this.player||this.player.ended)return;if(value)this.player.pause();else void this.player.play().catch(()=>{});}
- setVolume(v){this.volume=Math.max(0,Math.min(1,v));if(this.player)this.player.volume=this.musicVolume();if(this.master)this.master.gain.setTargetAtTime(this.muted?0:this.volume,this.context.currentTime,.08);}
+ music(track){
+  const url=!track?null:typeof track==='string'?`/music/${track}.mp3`:track.url;
+  if(this.track===url)return;this.track=url;clearTimeout(this.rest);
+  const old=this.player;this.player=null;if(old)this.fade(old,0,()=>old.element.pause());
+  if(!url)return;
+  const element=new Audio(url),player=this.player={element,gain:track.gain??1,level:0};
+  element.volume=0;element.onended=()=>{this.rest=setTimeout(()=>{if(this.player===player)void element.play().catch(()=>{});},MUSIC_PAUSE);};
+  void element.play().catch(()=>{});this.fade(player,1);
+ }
+ // Tracks cross-fade, so a change of mood never cuts the previous one off.
+ fade(player,target,done){clearInterval(player.timer);const step=(target-player.level)/FADE_STEPS;let left=FADE_STEPS;player.timer=setInterval(()=>{player.level=--left?player.level+step:target;this.apply(player);if(!left){clearInterval(player.timer);done?.();}},FADE_STEP);}
+ apply(player){player.element.volume=Math.max(0,Math.min(1,this.muted?0:this.volume*MUSIC_LEVEL*player.gain*player.level));}
+ hidden(value){const element=this.player?.element;if(!element||element.ended)return;if(value)element.pause();else void element.play().catch(()=>{});}
+ setVolume(v){this.volume=Math.max(0,Math.min(1,v));if(this.player)this.apply(this.player);if(this.master)this.master.gain.setTargetAtTime(this.muted?0:this.volume,this.context.currentTime,.08);}
  footsteps(surface='concrete'){return this.play(SURFACE_SOUNDS[surface]??'steps');}
  toggle(){this.muted=!this.muted;this.setVolume(this.volume);return this.muted;}
 }
