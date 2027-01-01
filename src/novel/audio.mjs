@@ -7,7 +7,7 @@ export const MUSIC={
  rains:'between-rains',
 };
 // Effects and ambience share one bus and stay a little under the music.
-const EFFECTS_LEVEL=.65,MUSIC_LEVEL=.34,MUSIC_PAUSE=4000,FADE_STEPS=24,FADE_STEP=100;
+const EFFECTS_LEVEL=.65,MUSIC_LEVEL=.34,MUSIC_PAUSE=180000,FADE_STEPS=24,FADE_STEP=100;
 export class SoundBank{
  constructor(){this.context=null;this.buffers=new Map();this.loops=new Map();this.volume=.45;this.muted=false;this.events=[];this.epoch=0;}
  beginBeat(){this.epoch++;}
