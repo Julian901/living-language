@@ -158,6 +158,14 @@ alto|высокий|
 baixo|низкий|
 longe|далеко|
 o sul|юг|
+a desculpa|прощение, извинение|desculpas
+o atraso|опоздание|
+o barulho|шум|
+os óculos|очки|
+o folheto|листовка|folhetos
+a sede|жажда|
+o pé|нога (ступня)|pés
+às vezes|иногда|
 o norte|север|
 `.trim().split('\n').map(line=>{const [pt,ru,forms='']=line.split('|'),head=pt.replace(/^(o|a|os|as) /,'');return {pt,ru,head,forms:[head,...forms.split(' ').filter(Boolean)]};});
 

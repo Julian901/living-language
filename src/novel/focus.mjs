@@ -45,6 +45,11 @@ export function verbsOf(answers,map=PRESENT){
  const used=new Set(answers.flatMap(words));
  return [...map.values()].filter(v=>used.has(v.verb)||v.forms.some(f=>used.has(f)));
 }
+// The verb forms a reference answer is built on, in either tense.
+export function verbWords(reference){
+ const forms=new Set([PRESENT,PAST].flatMap(map=>[...map.values()].flatMap(v=>[v.verb,...v.forms])));
+ return words(reference).filter(w=>forms.has(w));
+}
 export const conjugations=tasks=>[
  {title:'настоящее время',verbs:verbsOf(tasks.map(t=>t.answers[0]))},
  {title:'прошедшее время',verbs:verbsOf(tasks.filter(t=>PAST_UNITS.has(t.unitId)).map(t=>t.answers[0]),PAST)},

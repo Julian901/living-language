@@ -275,7 +275,7 @@ function practice(box,controls){
     const context=t.context||'novel:'+session.scene.id;
     if(t.unitId)recordUnitAttempt(profile,t,{correct,grade,hinted,context});
     else if(grade.score!==.5)recordAttempt(profile,t.skill,{correct,hinted,context});
-    if(!correct&&grade.score!==.5){noteMisses(profile,t,answer);noteTopicMiss(profile,t,answer);}
+    if(!correct&&grade.score!==.5){noteMisses(profile,t,answer);noteTopicMiss(profile,t,answer);learnWords(answer,t.answers[0]);}
     const event=rememberAnswer(profile,{task:t,answer,correct,score:grade.score,hinted,sceneId:session.scene.id});
     if(!qa)void post('/api/learning/attempt?player='+encodeURIComponent(playerId),event).catch(()=>{});
    }
@@ -285,6 +285,23 @@ function practice(box,controls){
   novel.practiceReplies=round.rows.map(r=>r.grade?.score===1?r.answer:null);
   persist();render();
  };
+}
+// Any word the player did not know joins the list: the model translates it in the background.
+let learning=false;
+function learnWords(answer,right){
+ if(qa)return;const study=wordStudy(profile);
+ study.pending=[...study.pending??[],{answer,right}].slice(-40);persist();void flushWords();
+}
+async function flushWords(){
+ const items=wordStudy(profile).pending?.slice(0,8);
+ if(learning||!items?.length||!providerState.sharing||!model)return;
+ learning=true;
+ try{
+  const {words}=await post('/api/novel/words',{items,provider,model});
+  const study=wordStudy(profile),added=addWords(profile,words);
+  study.pending=study.pending.filter(x=>!items.some(y=>y.answer===x.answer&&y.right===x.right));persist();
+  if(added.length)toast('В список слов: '+added.join(', '));
+ }catch{}finally{learning=false;}
 }
 // The words section interrupts the chapter and then returns to where the player was.
 function openSections(){
@@ -321,7 +338,7 @@ function typedAnswer(box,controls,task,next){
  const form=text(box,'','form'),row=text(form,'','div','answer-row'),input=document.createElement('input');
  Object.assign(input,{autocomplete:'off',required:true,maxLength:300,placeholder:'Твой ответ'});input.setAttribute('aria-label','Ответ по-португальски');
  row.append(input);text(row,'Проверить','button','primary').type='submit';form.append(portugueseKeys(input));
- form.onsubmit=e=>{e.preventDefault();if(input.disabled||!input.value.trim())return;const right=isRight(input.value,task);for(const el of form.querySelectorAll('button,input'))el.disabled=true;verdict(box,controls,right,task.answers[0],next);if(!right){const reason=why(input.value,task);if(reason)text(box,'Почему: '+reason,'p','subtle');}};
+ form.onsubmit=e=>{e.preventDefault();if(input.disabled||!input.value.trim())return;const right=isRight(input.value,task);if(!right&&task.title)learnWords(input.value.trim(),task.answers[0]);for(const el of form.querySelectorAll('button,input'))el.disabled=true;verdict(box,controls,right,task.answers[0],next);if(!right){const reason=why(input.value,task);if(reason)text(box,'Почему: '+reason,'p','subtle');}};
 }
 function verdict(box,controls,right,answer,next){
  const feedback=text(box,(right?'Верно: ':'Нет. Правильно: ')+answer,'p',right?'feedback success':'feedback');feedback.setAttribute('role','status');
@@ -585,7 +602,7 @@ function paintGeneration(){$('welcome-offline').hidden=playAvailable();
 async function checkGeneration(){try{const response=await fetch('/api/generation/status',{signal:AbortSignal.timeout(4000)});if(!response.ok)throw Error();generation={...await response.json(),checking:false};}catch{generation={online:false,checking:false};}
  try{const response=await fetch('/api/qwen/status',{cache:'no-store',signal:AbortSignal.timeout(4000)}),status=await response.json();qwenOk=!!(status.ready&&status.characters);}catch{qwenOk=false;}
  paintGeneration();}
-async function checkStory(){try{const data=await (await fetch('/api/novel/providers',{signal:AbortSignal.timeout(20000)})).json();providerState={sharing:data[provider].connected,...data[provider]};if(!providerState.models?.some(entry=>entry.slug===model))model=providerState.models?.[0]?.slug??model;storyOk=!!(providerState.sharing&&providerState.models?.length);}catch{storyOk=false;}paintGeneration();}
+async function checkStory(){try{const data=await (await fetch('/api/novel/providers',{signal:AbortSignal.timeout(20000)})).json();providerState={sharing:data[provider].connected,...data[provider]};if(!providerState.models?.some(entry=>entry.slug===model))model=providerState.models?.[0]?.slug??model;void flushWords();storyOk=!!(providerState.sharing&&providerState.models?.length);}catch{storyOk=false;}paintGeneration();}
 function installControls(parent){const wrap=document.createElement('div');wrap.style.cssText='flex:0 0 100%;width:100%;grid-column:1/-1';parent.append(wrap);const box=document.createElement('div');box.className='connection-actions';wrap.append(box);
  const info=text(wrap,'','p','subtle');let timer=0;
  const show=job=>{start.disabled=job.state==='installing';info.textContent=job.state==='installing'?'Устанавливается, не закрывай сервер игры: '+job.message:job.state==='error'?'Не получилось: '+job.message+' Нажми ещё раз, загрузка продолжится.':job.message;clearTimeout(timer);if(job.state==='installing')timer=setTimeout(poll,3000);if(job.state==='done')void checkGeneration();};
@@ -663,7 +680,7 @@ async function settings(initial='game'){
 }
 async function checkProviders(status,box,connect){try{
  const response=await fetch('/api/novel/providers');const data=await response.json();providerState={sharing:data[provider].connected,...data[provider]};
- if(!providerState.models?.some(entry=>entry.slug===model))model=providerState.models?.[0]?.slug??model;
+ if(!providerState.models?.some(entry=>entry.slug===model))model=providerState.models?.[0]?.slug??model;void flushWords();
  const chatgpt=provider==='chatgpt',ready=providerState.sharing&&providerState.models?.length>0;storyOk=!!ready;paintGeneration();
  if(status)status.textContent=ready?'Подключён. Эта модель пишет историю, проверяет ответы и разбирает материалы.':!chatgpt?'Выполни в терминале claude auth login и проверь снова.':providerState.sharing?data.modelsError??'Нет доступных моделей. Проверь разрешение подписки и повтори проверку.':providerState.connected?'Вход выполнен. Разреши использование подписки.':'Подключи ChatGPT.';
  if(box){box.querySelector('[data-disconnect]').hidden=!chatgpt||!providerState.connected;box.querySelector('[data-models]')?.remove();}

@@ -2,6 +2,16 @@
 // Keys are the grammar item ids of the built-in lessons.
 const lesson=(title,text,rows)=>({title,text,rows:rows.trim().split('\n').map(r=>r.split('|'))});
 export const TOPIC_LESSONS={
+artigos:lesson('Артикли: o, a, um, uma',['Артикль стоит перед существительным и показывает род и число. По-русски его нет, поэтому он легко теряется.','o / a / os / as: тот самый, известный. um / uma: какой-то, один из многих.','Мужской род: o menino. Женский: a menina. Много: os meninos, as meninas.'],`
+o livro|эта самая книга|Eu leio o livro.
+a mesa|этот самый стол|A mesa é nova.
+as crianças|эти дети|Eu rio com as crianças.
+um carro / uma casa|какая-то машина, дом|Eles têm um carro.`),
+contracoes:lesson('Слияния: do, na, pelo, pela',['Предлог и артикль по-португальски склеиваются в одно слово.','de («от, из») + o = do. em («в, на») + a = na. por («за, по») + o = pelo, por + a = pela.','Род берётся от следующего слова: o atraso → pelo atraso, a ajuda → pela ajuda.'],`
+pelo / pela|за, по|Obrigado pela ajuda.
+do / da|от, из|Eu fujo do cachorro.
+no / na|в, на|O livro está na mesa.
+ao / à|к, в|Nós vamos à escola.`),
 identidade:lesson('Кто ты и откуда',['По-русски «она врач» обходится без глагола. По-португальски глагол нужен всегда: ser («быть»).','Профессия идёт сразу после глагола, артикль обычно не нужен.','Откуда человек: de («из»). С названиями стран, у которых есть артикль, de сливается с ним: o Brasil → do Brasil. У Португалии артикля нет: de Portugal.'],`
 eu sou|я есть|Eu sou do Brasil.
 você / ele / ela é|ты / он / она|Ela é médica.

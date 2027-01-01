@@ -736,5 +736,45 @@ Ela é do *norte*.=Она с севера.
 O rio corre para o *norte*.=Река течёт на север.
 No *norte* chove muito.=На севере много дождей.
 A bússola aponta para o *norte*.=Компас указывает на север.
+# a desculpa
+Eu peço *desculpa*.=Я прошу прощения.
+Essa *desculpa* é ruim.=Это плохая отговорка.
+Ele tem uma boa *desculpa*.=У него хорошее оправдание.
+Ela aceita a minha *desculpa*.=Она принимает моё извинение.
+# o atraso
+Desculpe o *atraso*.=Извините за опоздание.
+O *atraso* é grande.=Опоздание большое.
+O trem chega com *atraso*.=Поезд прибывает с опозданием.
+Eu peço desculpa pelo *atraso*.=Я прошу прощения за опоздание.
+# o barulho
+Eu ouço um *barulho*.=Я слышу шум.
+A rua tem muito *barulho*.=На улице много шума.
+Que *barulho* é esse?=Что это за шум?
+O cachorro faz *barulho*.=Собака шумит.
+# os óculos
+Onde estão os meus *óculos*?=Где мои очки?
+Ele usa *óculos*.=Он носит очки.
+Os *óculos* estão na mesa.=Очки на столе.
+Eu quero *óculos* novos.=Я хочу новые очки.
+# o folheto
+Eu leio o *folheto*.=Я читаю листовку.
+O *folheto* é azul.=Листовка голубая.
+Ela me dá um *folheto*.=Она даёт мне листовку.
+Este *folheto* está velho.=Эта листовка старая.
+# a sede
+Eu estou com *sede*.=Я хочу пить.
+Você tem *sede*?=Ты хочешь пить?
+A *sede* é grande no deserto.=В пустыне сильная жажда.
+Ele bebe água porque tem *sede*.=Он пьёт воду, потому что хочет пить.
+# o pé
+Nós vamos a *pé*.=Мы идём пешком.
+O meu *pé* dói.=У меня болит нога.
+Ele está de *pé*.=Он стоит.
+A bola está no meu *pé*.=Мяч у моей ноги.
+# às vezes
+*Às vezes* eu perco o ônibus.=Иногда я опаздываю на автобус.
+Eu leio *às vezes*.=Я иногда читаю.
+*Às vezes* faz frio.=Иногда бывает холодно.
+Ela sai cedo *às vezes*.=Она иногда выходит рано.
 `;
 export const SENTENCES=Object.fromEntries(DATA.split('\n# ').slice(1).map(block=>{const [pt,...lines]=block.trim().split('\n');return [pt,lines.map(line=>{const [sentence,ru]=line.split('=');return {sentence,ru};})];}));
