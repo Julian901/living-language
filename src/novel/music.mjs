@@ -1,7 +1,7 @@
 // Which track plays: the story world picks the palette, the scene (or a turning-point beat) picks the mood.
 // The same story keeps the same track for a mood, so music changes only when the mood does.
 export const MOODS=['calm','joy','romance','mystery','dread','action','sad','wonder','hope','epic'];
-export const THEMES=['fantasy','knight','cyber','space','seaside','ocean','jazz','modern','gothic'];
+export const THEMES=['fantasy','knight','cyber','space','seaside','ocean','jazz','modern','gothic','desert'];
 const BASE={
  calm:['fantasy'],joy:['late-night'],romance:['city-of-light'],mystery:['mystery-dark'],dread:['burning','underwater'],
  action:['marrakech'],sad:['autumn','new-dream'],wonder:['flower-fields'],hope:['flower-fields','new-dream'],
@@ -18,10 +18,11 @@ const PALETTES={
  jazz:{calm:['jazz-cafe','jazz-ballad','vinyl','bourbon','brass'],joy:['late-night','bebop','midnight-club','bossa'],romance:['jazz-ballad','city-of-light'],mystery:['bourbon','mystery-dark'],action:['midnight-club','marrakech']},
  modern:{calm:['vice-city','vinyl','city-of-light'],joy:['house','bossa'],mystery:['dramatic-hiphop','marrakech'],action:['city-violin','hiphop','dramatic-hiphop']},
  gothic:{calm:['mystery-dark','deep-space']},
+ desert:{calm:['desert-mirage','desert-breath'],joy:['concert-egyptien'],romance:['desert-mirage'],mystery:['desert-voices','desert-mirage'],action:['moroccan-style','marrakech'],wonder:['desert-mirage','desert-voices']},
 };
-const WORLD_THEMES={isles:'fantasy',neon:'cyber',cafe:'seaside',manor:'jazz',orbit:'space',reef:'ocean',desert:'knight',snow:'gothic',pirates:'knight',forest:'knight',jazz:'jazz',castle:'knight'};
+const WORLD_THEMES={isles:'fantasy',neon:'cyber',cafe:'seaside',manor:'jazz',orbit:'space',reef:'ocean',desert:'desert',snow:'gothic',pirates:'knight',forest:'knight',jazz:'jazz',castle:'knight'};
 // Custom stories: the writer names the theme; the description is the fallback.
-const GUESSES=[[/кибер|неон|робот|андроид|хакер|будущ/i,'cyber'],[/космос|космич|планет|звездол|орбит|галакт/i,'space'],[/рыцар|замок|замк|корол|лес|караван|пират|викинг|меч/i,'knight'],[/нуар|детектив|джаз|расследов/i,'jazz'],[/подводн|океан|глубин/i,'ocean'],[/кафе|море|пляж|деревн|пекарн/i,'seaside'],[/город|париж|машин|гонк|улиц|офис|клуб|современ/i,'modern'],[/призрак|вампир|ужас|кладбищ|мистик|проклят/i,'gothic']];
+const GUESSES=[[/пустын|бархан|оазис|пирамид|египет/i,'desert'],[/кибер|неон|робот|андроид|хакер|будущ/i,'cyber'],[/космос|космич|планет|звездол|орбит|галакт/i,'space'],[/рыцар|замок|замк|корол|лес|караван|пират|викинг|меч/i,'knight'],[/нуар|детектив|джаз|расследов/i,'jazz'],[/подводн|океан|глубин/i,'ocean'],[/кафе|море|пляж|деревн|пекарн/i,'seaside'],[/город|париж|машин|гонк|улиц|офис|клуб|современ/i,'modern'],[/призрак|вампир|ужас|кладбищ|мистик|проклят/i,'gothic']];
 export function themeOf(novel){
  return WORLD_THEMES[novel.worldId]??novel.musicTheme??novel.scene?.theme??GUESSES.find(([pattern])=>pattern.test(novel.setting??''))?.[1]??'fantasy';
 }
