@@ -9,6 +9,8 @@ mkdir -p data/qwen
 exec 9>data/qwen/server.lock
 flock -n 9 || exit 0
 if [[ ! -s data/qwen/key ]]; then openssl rand -hex 32 > data/qwen/key; fi
+# After exec this shell's PID belongs to llama-server; the watcher stops it when idle.
+setsid "${LIVING_LANGUAGE_NODE:-node}" idle-stop.mjs qwen "$$" http://127.0.0.1:18744 data/qwen/key </dev/null >/dev/null 2>&1 9>&- &
 exec "$bin/llama-server" -m "$d/models/qwen4/model-00001-of-00002.gguf" \
  --alias qwen4-local --host 127.0.0.1 --port 18744 --api-key-file data/qwen/key \
  --offline --no-webui --jinja --reasoning off --no-warmup -c 4096 -np 1 -t 8 \

@@ -1,3 +1,4 @@
+import {watchIdle} from './idle-stop.mjs';
 import {imagePrompt,IMAGE_TEXT_NEGATIVE} from './src/novel/image-writing.mjs';
 import {compositeScene} from './image-composite.mjs';
 import {validateRegions,STATION_PATCHES} from './src/novel/regions.mjs';
@@ -42,6 +43,7 @@ export async function ensureComfy(){
     child=spawn(python,['-u',main,'--listen','127.0.0.1','--port',new URL(COMFY).port||'8188','--offline','--disable-all-custom-nodes','--reserve-vram','1','--disable-dynamic-vram','--disable-pinned-memory'],{cwd:join(HOME,'ComfyUI'),windowsHide:true,stdio:['ignore',log,log],env:{...process.env,HF_HUB_DISABLE_TELEMETRY:'1'}});
   }finally{closeSync(log);}
   child.on('error',e=>failure=e);child.unref();
+  if(child.pid)watchIdle('comfy',child.pid,new URL(COMFY).origin);
   for(let i=0;i<120;i++){if(await alive())return;if(failure||child.exitCode!==null)throw Error('ComfyUI не запустился. Проверь локальные модели.');await new Promise(r=>setTimeout(r,1000));}
   throw Error('ComfyUI не успел запуститься');
  })().finally(()=>starting=null);return starting;
