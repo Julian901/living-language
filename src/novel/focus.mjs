@@ -1,5 +1,5 @@
-// The chapter drills one grammar topic until it sticks: one clean chapter is
-// enough, a shaky topic takes two or three, and an unclear one is never skipped.
+// The chapter leans on one grammar topic and opens the next: one clean chapter is
+// enough to move on, and no topic holds the player for more than three.
 import {BUILTIN_UNITS} from './lesson-seed.mjs';
 import {coverageIndex} from './coverage-index.mjs';
 
@@ -53,17 +53,34 @@ export const conjugations=tasks=>[
 export function focusBlock(c,pool,n,rotation){
  const state=focusState(c);
  const own=id=>pool.filter(x=>x.ref.item.id===id);
- const id=[state.id,...ORDER,...PAST_ORDER].find(id=>id&&!state.done.includes(id)&&own(id).length&&(id===state.id||!known(own(id).map(x=>x.s))));
+ // A right answer after a mistake earns no mastery, yet the same question must not return at once.
+ const last=new Map(c.recent.map(e=>[e.unitId+'/'+e.coverageId,e.correct]));
+ const open=x=>!(last.get(x.u.id+'/'+x.a.id)??(x.s?.full>0&&!x.s.corrective));
+ const id=[state.id,...ORDER,...PAST_ORDER].find(id=>id&&!state.done.includes(id)&&own(id).some(open)&&(id===state.id||!known(own(id).map(x=>x.s))));
  if(!id)return null;
- const topic=own(id),verbs=new Set(verbsOf(topic.map(x=>x.ref.task.answers[0]),PAST_UNITS.has(topic[0].u.id)?PAST:PRESENT).map(v=>v.verb));
- const forms=pool.filter(x=>x.u===topic[0].u&&x.ref.item.kind==='forms'&&verbs.has(x.ref.task.context.replace(/-\d+$/,'')));
+ const past=PAST_UNITS.has(own(id)[0].u.id),order=past?PAST_ORDER:ORDER;
  const turn=list=>list.map((_,i)=>list[(i+rotation)%list.length]);
- const chosen=[...topic,...turn(forms)].slice(0,n);
+ // What was already answered correctly waits: a chapter asks for something not yet proven.
+ const chosen=[],seen=new Set();
+ const take=(list,max)=>{for(const x of list){if(max<=0||chosen.length>=n)break;const key=x.u.id+'/'+x.ref.item.id+'/'+x.ref.task.id;if(!seen.has(key)){seen.add(key);chosen.push(x);max--;}}};
+ const topic=own(id),verbs=new Set(verbsOf(topic.map(x=>x.ref.task.answers[0]),past?PAST:PRESENT).map(v=>v.verb));
+ const forms=turn(pool.filter(x=>x.u===topic[0].u&&x.ref.item.kind==='forms'&&verbs.has(x.ref.task.context.replace(/-\d+$/,''))));
+ // Most of the chapter stays on the current topic, the rest opens the next one.
+ // A topic met for the first time stays on its own.
+ const next=topic.some(x=>x.s?.attempts)&&order.slice(order.indexOf(id)+1).find(other=>!state.done.includes(other)&&own(other).some(open));
+ take(turn(topic.filter(open)),next?n-2:n);
+ take(forms.filter(open),1);
+ if(next)take(turn(own(next).filter(open)),n);
+ take(turn(topic.filter(open)),n);
+ take(forms.filter(open),n);
+ // Still short: borrow unanswered questions from further topics before repeating an answered one.
+ if(next)for(const other of order.slice(order.indexOf(next)+1))if(!state.done.includes(other))take(turn(own(other).filter(open)),n);
+ take(turn(topic),n);
  for(let i=0;chosen.length<n;i++)chosen.push(topic[(i+rotation)%topic.length]);
  // Once the past is open, a present-tense chapter carries one past-tense task too.
  // and a past-tense chapter repeats one present-tense task: the tenses stay mixed.
- const other=PAST_UNITS.has(topic[0].u.id)?turn(ORDER)[0]:PAST_ORDER.find(id=>!state.done.includes(id)&&own(id).length);
- if(other&&own(other).length)chosen[n-1]=turn(own(other))[0];
+ const other=past?turn(ORDER)[0]:PAST_ORDER.find(id=>!state.done.includes(id)&&own(id).length);
+ if(other&&own(other).length)chosen[n-1]=turn(own(other)).sort((a,b)=>open(b)-open(a))[0];
  return chosen;
 }
 
@@ -76,8 +93,8 @@ export function finishBlock(c,tasks,missed){
  if(state.id!==id){state.id=id;state.chapters=0;}
  state.chapters++;
  // The mixed-in past task does not hold back a present-tense topic.
- const past=PAST_ORDER.includes(id),errors=tasks.filter((t,i)=>missed[i]&&PAST_UNITS.has(t.unitId)===past).length;
- const done=!errors||state.chapters>=2&&errors<=1;
+ const errors=tasks.filter((t,i)=>missed[i]&&t.itemId===id).length;
+ const done=!errors||state.chapters>=2&&errors<=1||state.chapters>=3;
  const result={id,done,variant:state.chapters-1};
  if(done){state.done.push(id);state.id=null;state.chapters=0;}
  return result;
